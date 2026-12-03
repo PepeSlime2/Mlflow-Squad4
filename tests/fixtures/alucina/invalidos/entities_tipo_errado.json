@@ -1,0 +1,9 @@
+[
+  {
+    "id": "sb100-010",
+    "source_fact": "Pelo menos 8 mmolc dm⁻³.",
+    "prompt": "Qual teor mínimo de magnésio deve ser mantido na camada de 0–20 cm?",
+    "entities": "magnésio",
+    "domain": "citros"
+  }
+]

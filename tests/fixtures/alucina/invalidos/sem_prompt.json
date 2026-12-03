@@ -1,0 +1,13 @@
+[
+  {
+    "id": "sb100-009",
+    "source_fact": "Elevar a saturação por bases a 70%.",
+    "prompt": "Qual a meta de saturação por bases recomendada na calagem para citros?",
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-010",
+    "source_fact": "Pelo menos 8 mmolc dm⁻³.",
+    "domain": "citros"
+  }
+]

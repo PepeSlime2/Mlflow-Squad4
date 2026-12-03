@@ -1,0 +1,8 @@
+id: sb100-014
+source_fact: Não aplicar fósforo para evitar desequilíbrios nutricionais.
+prompt: O que deve ser feito quando o teor de fósforo no solo for superior a 80 mg dm⁻³?
+
+# registro sem prompt
+id: sb100-015
+source_fact: Porque a análise de solo para nitrogênio não é consistente, sendo o teor foliar o critério direto de avaliação da disponibilidade do nutriente.
+domain: citros

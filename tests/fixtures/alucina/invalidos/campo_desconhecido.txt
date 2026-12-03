@@ -1,0 +1,9 @@
+# Fatos de teste ALUCINA - citros
+id: sb100-005
+source_fact: De 0–20 cm.
+prompt: Qual profundidade deve ser amostrada para recomendações de adubação e calagem?
+
+id: sb100-007
+source_fact: Porque pulverizações podem deixar nutrientes aderidos à superfície das folhas e causar erro na interpretação da análise.
+promtp: Por que é necessário aguardar 30 dias após pulverizações antes da coleta foliar?
+domain: citros

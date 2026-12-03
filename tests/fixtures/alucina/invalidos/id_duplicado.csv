@@ -1,0 +1,4 @@
+id,source_fact,prompt,context,entities,domain
+sb100-011,200 kg ha⁻¹ de N.,"Para laranjas destinadas à indústria com produtividade de 51–60 t ha⁻¹ e N foliar entre 25–30 g kg⁻¹, qual a dose recomendada de N?",,laranja; nitrogênio,citros
+sb100-011,180 kg ha⁻¹ de N.,"Para lima ácida Tahiti com produtividade acima de 60 t ha⁻¹ e N foliar entre 20–24 g kg⁻¹, qual a dose recomendada de N?",,lima ácida Tahiti; nitrogênio,citros
+sb100-012,180 kg ha⁻¹ de K₂O.,,,laranja; K₂O,citros
