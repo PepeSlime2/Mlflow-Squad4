@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fato de teste canônico consumido por todo o pipeline ALUCINA.",
+  "properties": {
+    "id": {
+      "description": "Identificador único no arquivo.",
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "source_fact": {
+      "description": "Fato verdadeiro de referência (ground truth).",
+      "minLength": 1,
+      "title": "Source Fact",
+      "type": "string"
+    },
+    "prompt": {
+      "description": "Pergunta enviada ao sistema RAG.",
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "context": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Trecho de contexto de apoio ao fato.",
+      "title": "Context"
+    },
+    "entities": {
+      "description": "Entidades do fato, normalizadas e sem grafias duplicadas.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "domain": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Domínio do fato (ex.: citros).",
+      "title": "Domain"
+    }
+  },
+  "required": [
+    "id",
+    "source_fact",
+    "prompt"
+  ],
+  "title": "FatoTeste",
+  "type": "object"
+}

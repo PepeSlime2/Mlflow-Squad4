@@ -1,0 +1,4 @@
+id,source_fact,prompt,context,entities,domain
+sb100-001,A citricultura representa cerca de 55% do volume das oito principais frutíferas brasileiras.,Qual é a participação da citricultura no volume das oito principais frutíferas brasileiras?,,citricultura,citros
+sb100-002,Pertencem ao gênero Citrus spp.,A que gênero pertencem as principais espécies cítricas cultivadas comercialmente?,,Citrus spp.,citros
+sb100-003,,Qual a faixa de exportação de nitrogênio por tonelada de fruto colhido?,,nitrogênio,citros
