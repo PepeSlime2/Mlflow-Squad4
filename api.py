@@ -98,10 +98,15 @@ async def fazer_pergunta_stream(data: PerguntaStreamRequest):
 
     async def gerar():
 
-        resposta_completa = ""
-
         # --------------------------------------------
-        # STREAM DA RESPOSTA
+        # STREAM DA RESPOSTA + METADATA
+        # --------------------------------------------
+        #
+        # perguntar_stream já emite os eventos "token" e,
+        # ao final, um único "metadata" (referências, chunks,
+        # hallucination_flag) da MESMA execução que gerou a
+        # resposta. Não há mais segunda chamada a perguntar().
+        #
         # --------------------------------------------
 
         if response_mode is None:
@@ -113,43 +118,12 @@ async def fazer_pergunta_stream(data: PerguntaStreamRequest):
                 temperature=RESPONSE_MODE_TEMPERATURES[response_mode],
             )
 
-        async for token in stream:
-
-            resposta_completa += token
-
-            yield json.dumps({
-                "tipo": "token",
-                "conteudo": token
-            }, ensure_ascii=False) + "\n"
-
-        # --------------------------------------------
-        # BUSCA OS METADADOS DA MESMA PERGUNTA
-        # --------------------------------------------
-        #
-        # IMPORTANTE:
-        # aqui usamos perguntar() apenas para recuperar
-        # chunks, referências e hallucination_flag.
-        #
-        # A resposta gerada não será usada novamente.
-        #
-        # --------------------------------------------
-
         try:
-
-            _, chunks, refs_principais, h_flag = perguntar(
-                data.pergunta,
-                profile=profile,
-            )
-
-            yield json.dumps({
-                "tipo": "metadata",
-                "referencias_principais": refs_principais,
-                "chunks": chunks,
-                "hallucination_flag": h_flag
-            }, ensure_ascii=False) + "\n"
+            async for evento in stream:
+                yield json.dumps(evento, ensure_ascii=False) + "\n"
 
         except Exception as e:
-
+            print(f"[API] Erro em /perguntar/stream: {e!r}", flush=True)
             yield json.dumps({
                 "tipo": "metadata",
                 "referencias_principais": [],
