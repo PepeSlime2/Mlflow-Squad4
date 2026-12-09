@@ -1,69 +1,49 @@
-# Como rodar o RAG
+# Agente SB100 — API do RAG
 
-Esta instrução executa somente a API do RAG (`api.py`) e suas dependências
-principais: Ollama, Qdrant e MLflow.
+API em FastAPI (`api.py`) para o Agente SB100 com busca híbrida no **Qdrant**, geração local via **Ollama**, observabilidade no **MLflow**, **autenticação JWT**, **histórico de conversas no PostgreSQL** e **janela deslizante de contexto no Redis**.
 
-## 1. Instalar o Ollama e baixar o modelo
+---
 
-1. Acesse https://ollama.com/ e baixe o instalador para Windows.
-2. Instale o Ollama e abra o aplicativo. Ele normalmente inicia o servico em
-   segundo plano.
-3. Abra um terminal e baixe o modelo usado pelo RAG:
+## 1. Pré-requisitos
+
+- Python 3.11 ou 3.12
+- [Ollama](https://ollama.com/) instalado com o modelo baixado (`ollama pull llama3.1:8b`)
+- Acesso ao Qdrant configurado no projeto
+- **PostgreSQL + Redis** rodando via Docker (no servidor Linux via ZeroTier ou localmente com Docker Desktop)
+
+---
+
+## 2. Instalar o Ollama e baixar o modelo
+
+1. Acesse https://ollama.com/ e instale o Ollama.
+2. Abra o aplicativo (ele inicia o serviço em segundo plano em `http://localhost:11434`).
+3. Baixe o modelo padrão:
 
    ```powershell
    ollama pull llama3.1:8b
    ```
 
-A instalacao do Ollama e o download do modelo sao feitos uma unica vez. Nao e
-necessario manter um terminal aberto com `ollama serve` quando o aplicativo do
-Ollama ja estiver em execucao em segundo plano. Se o RAG nao conseguir se
-conectar ao Ollama, abra o aplicativo; como alternativa, inicie manualmente
-`ollama serve` em um terminal separado e mantenha esse terminal aberto enquanto
-usar o RAG.
+O modelo, a URL do Ollama e a janela de contexto (`OLLAMA_NUM_CTX`, padrão `8192`) podem ser alterados via `.env` ou em `rag_core.py`.
 
-O nome do modelo esta definido em `rag_core.py`, na constante `OLLAMA_MODEL`.
-Para trocar o modelo, edite essa constante e baixe o novo modelo com
-`ollama pull nome-do-modelo`.
+---
 
-## 2. Pre-requisitos
+## 3. Configurar o ambiente Python (local)
 
-- Python 3.11 ou 3.12
-- Conexao com a internet
-- Acesso ao Qdrant configurado no projeto
-
-## 3. Entrar na pasta do projeto
-
-Abra um terminal na raiz do repositorio, onde estao `api.py` e
-`rag_core.py`.
-
-```powershell
-cd C:\Users\pedro\Documents\SB-100_Squad4\Mlflow-Squad4
-```
-
-## 4. Criar e ativar o ambiente virtual
+Na raiz do repositório (`C:\Users\pedro\Documents\SB-100_Squad4\Mlflow-Squad4`):
 
 ```powershell
 py -3.12 -m venv venv
 venv\Scripts\Activate.ps1
 ```
 
-Caso o PowerShell bloqueie o script de ativacao, execute uma vez:
+Caso o PowerShell bloqueie a execução do script:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 venv\Scripts\Activate.ps1
 ```
 
-Para verificar se o ambiente foi ativado:
-
-```powershell
-python --version
-where.exe python
-```
-
-O caminho exibido deve apontar para `venv\Scripts\python.exe`.
-
-## 5. Instalar as dependencias
+Instale as dependências:
 
 ```powershell
 python -m pip install --upgrade pip
@@ -71,126 +51,167 @@ python -m pip install -r requirements.txt
 python -m pip install fastembed
 ```
 
-Na primeira inicializacao, o sistema tambem pode baixar da internet os
-modelos de embeddings `Qwen/Qwen3-Embedding-0.6B` e
-`Qdrant/bm25`.
+Na primeira inicialização, o sistema baixa os modelos de embedding `Qwen/Qwen3-Embedding-0.6B` e `Qdrant/bm25`.
 
-## 6. Iniciar o MLflow
+---
 
-Em outro terminal, com o ambiente virtual ativado, execute:
+## 4. Configurar `.env` (PostgreSQL, Redis e JWT)
+
+Copie `.env.example` para `.env` na raiz do projeto e ajuste as variáveis conforme o ambiente:
+
+```env
+JWT_SECRET_KEY=<CHAVE_SECRETA_JWT_32_OU_MAIS_CARACTERES>
+JWT_EXPIRE_DAYS=7
+
+DATABASE_URL=postgresql+psycopg2://<USUARIO_POSTGRES>:<SENHA_POSTGRES>@<IP_ZEROTIER_SERVIDOR>:5433/<NOME_BANCO>
+REDIS_URL=redis://<IP_ZEROTIER_SERVIDOR>:6379/0
+MAX_TURNOS_JANELA=5
+REDIS_WINDOW_TTL=1800
+
+OLLAMA_URL=http://localhost:11434/api/generate
+OLLAMA_MODEL=llama3.1:8b
+OLLAMA_NUM_CTX=8192
+MLFLOW_TRACKING_URI=http://localhost:5000
+```
+
+> O arquivo `.env` está no `.gitignore` e não é versionado.
+
+---
+
+## 5. Subir PostgreSQL e Redis (Docker)
+
+### Opção A — Servidor Linux separado via ZeroTier (padrão atual)
+
+Os containers `sb100-postgres` (porta `5433`) e `sb100-redis` (porta `6379`) ficam amarrados apenas ao IP privado ZeroTier do servidor Linux (`<IP_ZEROTIER_SERVIDOR>`), acessíveis somente para máquinas autorizadas na rede ZeroTier (sem exposição pública).
+
+No servidor Linux, dentro da pasta de banco (ex.: `~/sb100-db/`), mantenha `docker-compose.yml` e um `.env` com:
+
+```env
+POSTGRES_USER=<USUARIO_POSTGRES>
+POSTGRES_PASSWORD=<SENHA_POSTGRES>
+POSTGRES_DB=<NOME_BANCO>
+POSTGRES_BIND=<IP_ZEROTIER_SERVIDOR>:5433
+REDIS_PASSWORD=<SENHA_REDIS_OPCIONAL>
+REDIS_BIND=<IP_ZEROTIER_SERVIDOR>:6379
+```
+
+Suba os dois serviços:
+
+```bash
+sudo docker compose up -d postgres redis
+sudo docker compose ps
+```
+
+Na primeira subida da API, as tabelas (`usuarios`, `conversas`, `mensagens`) são criadas automaticamente via SQLAlchemy (`init_db()`).
+
+### Opção B — Tudo local no Docker (dev offline)
+
+Para subir Postgres e Redis localmente na sua máquina, use `localhost` no `.env` (`POSTGRES_BIND=5433`, `REDIS_BIND=6379`) e rode:
 
 ```powershell
-venv\Scripts\activate
+docker compose up -d postgres redis
+```
+
+Para subir também a API em container (com Ollama e MLflow rodando no host via `host.docker.internal`):
+
+```powershell
+docker compose up --build -d
+```
+
+*(Neste caso, inicie o MLflow com `--host 0.0.0.0` para que o container consiga alcançá-lo.)*
+
+---
+
+## 6. Iniciar MLflow, API e ngrok
+
+### MLflow (terminal 1)
+
+```powershell
+venv\Scripts\Activate.ps1
 mlflow ui --host 127.0.0.1 --port 5000
 ```
 
-A interface do MLflow ficara disponivel em:
+Interface disponível em http://127.0.0.1:5000.
 
-http://127.0.0.1:5000
-
-A URL de rastreamento usada pelo RAG ja esta configurada em `rag_core.py`
-como `http://localhost:5000`.
-
-## 7. Iniciar a API do RAG
-
-Abra um terceiro terminal na raiz do projeto, ative o ambiente virtual e
-execute:
+### API do RAG (terminal 2)
 
 ```powershell
 venv\Scripts\Activate.ps1
 python -m uvicorn api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Ao iniciar, o terminal deve mostrar o carregamento dos modelos de embedding.
-A API ficara disponivel em:
+- API / Health check: http://127.0.0.1:8000 (deve retornar `"database": "postgresql", "db_ok": true, "redis": true`)
+- Swagger: http://127.0.0.1:8000/docs
 
-- API: http://127.0.0.1:8000
-- Documentacao Swagger: http://127.0.0.1:8000/docs
-
-## 8. Abrir o acesso externo com ngrok
-
-Para disponibilizar temporariamente a API pela internet:
-
-1. Acesse https://ngrok.com/, crie uma conta e faça login.
-2. Baixe e instale o ngrok pelo site oficial.
-3. Conclua a configuracao da conta e do token diretamente no painel do ngrok,
-   seguindo as instrucoes exibidas no site.
-
-Depois de instalado e configurado, abra um terminal separado e encaminhe a
-porta da API:
+### Acesso externo temporário com ngrok (terminal 3)
 
 ```powershell
 ngrok http 8000
 ```
 
-Mantenha esse terminal aberto. O ngrok mostrara um endereco publico no formato:
+> **Dica para o front-end com ngrok free:** em requisições `GET` vindas do navegador (como `GET /conversas` e `GET /auth/me`), inclua o header `"ngrok-skip-browser-warning": "true"` para evitar a página HTML de aviso do ngrok.
 
-```text
-https://xxxx-xx-xx-xx-xx.ngrok-free.app
-```
+---
 
-Use esse endereco no frontend ou nos testes externos. Por exemplo:
+## 7. Resumo dos serviços
 
-```text
-https://xxxx-xx-xx-xx-xx.ngrok-free.app/perguntar
-```
-
-O endereco gerado pode mudar sempre que o ngrok for reiniciado. Na inicializacao
-do ngrok, acesse tambem o painel de encaminhamento exibido no terminal,
-geralmente em `http://127.0.0.1:4040`.
-
-## 9. Resumo dos processos
-
-O aplicativo Ollama deve estar em execucao para que o RAG consiga gerar
-respostas. Quando ele ja estiver rodando em segundo plano, nao e necessario
-abrir um terminal separado para o Ollama. Mantenha os terminais do MLflow, da
-API e do ngrok abertos enquanto precisar desses servicos.
-
-| Componente | Comando | Endereco |
+| Componente | Onde roda | Endereço |
 | --- | --- | --- |
-| Ollama | Abra o aplicativo; normalmente nao precisa executar comando | http://localhost:11434 |
-| MLflow | `mlflow ui --host 127.0.0.1 --port 5000` | http://127.0.0.1:5000 |
-| API RAG | `python -m uvicorn api:app --host 127.0.0.1 --port 8000 --reload` | http://127.0.0.1:8000 |
-| Ngrok | `ngrok http 8000` | Endereco HTTPS publico exibido pelo ngrok |
+| Ollama (`llama3.1:8b`) | Host local | `http://localhost:11434` |
+| MLflow | Host local | `http://127.0.0.1:5000` |
+| API RAG (`uvicorn`) | Host local (ou Docker) | `http://127.0.0.1:8000` |
+| PostgreSQL (`sb100-postgres`) | Docker no servidor Linux (ZeroTier) | `<IP_ZEROTIER_SERVIDOR>:5433` |
+| Redis (`sb100-redis`) | Docker no servidor Linux (ZeroTier) | `<IP_ZEROTIER_SERVIDOR>:6379` |
+| Qdrant | Remoto (HTTPS) | `https://sb100qdrant.optin.com.br` |
 
-## 10. Configuracao usada pelo RAG
+---
 
-O sistema usa:
+## 8. Arquitetura do RAG e observabilidade
 
-- **Qdrant** remoto para a busca hibrida;
-- **Qwen3-Embedding-0.6B** para embeddings densos;
-- **BM25 do FastEmbed** para embeddings esparsos;
-- **RRF** para combinar os resultados;
-- **Ollama com llama3.1:8b** para gerar as respostas;
-- **MLflow** para registrar avaliacoes e metricas.
+- **Busca híbrida:** `Qwen/Qwen3-Embedding-0.6B` (denso) + `Qdrant/bm25` (esparso) em paralelo com fusão **RRF** no Qdrant.
+- **Geração:** Ollama com parâmetros enviados em `options` (`temperature` e `num_ctx`), além de aviso automático de truncamento quando o prompt se aproxima do limite.
+- **Avaliação (após o streaming):** Judge estruturado via JSON Schema (`fidelidade`, `relevancia`, `completude`, `alucinacao`, `trechos_nao_suportados`, `veredicto`), checagem numérica determinística, `contextual_coverage`, `hallucination_flag` e `confidence_score`.
+- **Latência dividida:** cada requisição mede e registra no MLflow (e no evento `metadata`) as etapas `vetorizacao_s`, `recuperacao_s`, `ttft_s`, `geracao_s`, `judge_s`, `metricas_s` e `total_s`.
+- **Memória de conversa:** janela deslizante dos últimos `5` turnos no Redis (TTL `30 min`) com persistência completa no PostgreSQL e reaquecimento automático em *cache miss*. Nos turnos 2+, a última pergunta do usuário é concatenada à busca e o histórico recente é incluído no prompt.
 
-## Perfil nas perguntas
+---
 
-O frontend envia o perfil selecionado diretamente no corpo de cada chamada a
-`POST /perguntar` ou `POST /perguntar/stream`. Não é necessário registrar o
-perfil separadamente nem enviar `user_id`.
+## 9. Endpoints da API
+
+### Autenticação (JWT — validade de 7 dias)
+
+| Rota | Descrição |
+| --- | --- |
+| `POST /auth/register` | Cadastro (`{ nome, email, senha }`) → retorna `access_token` e `usuario` |
+| `POST /auth/login` | Login (`{ email, senha }`) → retorna `access_token` e `usuario` |
+| `GET /auth/me` | Retorna o usuário autenticado (header `Authorization: Bearer <token>`) |
+
+### Conversas e histórico (exigem `Authorization: Bearer <token>`)
+
+| Rota | Descrição |
+| --- | --- |
+| `GET /conversas` | Lista conversas do usuário logado (mais recentes primeiro) |
+| `POST /conversas` | Cria nova conversa vazia (`{ titulo?, profile? }`) |
+| `GET /conversas/{conversa_id}` | Retorna metadados e histórico completo de mensagens da conversa |
+| `PATCH /conversas/{conversa_id}` | Renomeia a conversa (`{ titulo }`) |
+| `DELETE /conversas/{conversa_id}` | Remove a conversa do PostgreSQL e limpa a janela no Redis |
+
+### Chat com streaming (`POST /perguntar/stream`)
+
+Funciona em **modo híbrido**: com `Authorization: Bearer <token>`, salva o histórico no PostgreSQL e usa a janela do Redis; sem token, funciona de forma anônima sem persistir histórico.
 
 ```json
 {
   "pergunta": "Qual é a produtividade média da soja?",
-  "profile": "produtor_rural"
+  "profile": "tecnico",
+  "response_mode": "deterministic",
+  "conversa_id": null
 }
 ```
 
-`profile` aceita `produtor_rural`, `cooperativa`, `empresa`,
-`pesquisador_universitario`, `tecnico`, `instituicao_publica` ou `visitante`.
-Se omitido, o backend usa `visitante`; valores fora da lista retornam `422`.
-O mesmo campo funciona com o payload de streaming, por exemplo:
-
-```json
-{
-  "pergunta": "Qual é a produtividade média da soja?",
-  "profile": "tecnico"
-}
-```
-
-O endpoint `POST /perguntar/stream` também aceita opcionalmente `response_mode`
-para selecionar a temperatura de geração configurada pelo servidor:
+- Na 1ª mensagem de uma nova conversa, envie `conversa_id: null` (ou omita). O backend cria a conversa automaticamente e devolve `"conversa_id"` no evento final `metadata`; nas mensagens seguintes da mesma conversa, envie esse `conversa_id`.
+- **`profile`:** `produtor_rural`, `cooperativa`, `empresa`, `pesquisador_universitario`, `tecnico`, `instituicao_publica` ou `visitante` (padrão).
+- **`response_mode` (opcional):**
 
 | `response_mode` | Temperatura |
 | --- | ---: |
@@ -198,24 +219,11 @@ para selecionar a temperatura de geração configurada pelo servidor:
 | `moderate` | `0.5` |
 | `creative` | `0.9` |
 
-Exemplo:
+- **Eventos NDJSON emitidos:** `{"tipo": "token", "conteudo": "..."}` em tempo real e um único `{"tipo": "metadata", ...}` ao final contendo `conversa_id` (quando autenticado), `referencias_principais`, `chunks`, `hallucination_flag`, `confidence_score` e `latencias`.
 
-```json
-{
-  "pergunta": "Qual é a produtividade média da soja?",
-  "profile": "tecnico",
-  "response_mode": "moderate"
-}
-```
+### Chat avaliador (`POST /perguntar/avaliador/stream`) e modo lote (`POST /perguntar`)
 
-Se `response_mode` for omitido, o endpoint mantém a geração atual
-(temperatura `0.1`), garantindo compatibilidade com clientes existentes.
-Valores não reconhecidos retornam HTTP `400`. A API não recebe temperatura nem
-outras configurações livres de geração do cliente. Esse campo se aplica apenas
-a `POST /perguntar/stream`; os formatos e eventos NDJSON permanecem iguais.
-
-O Chat avaliador pode usar `POST /perguntar/avaliador/stream` para receber
-eventos NDJSON enquanto a resposta é gerada e aguardar os metadados da avaliação:
+O avaliador continua funcionando sem necessidade de login:
 
 ```json
 {
@@ -225,6 +233,4 @@ eventos NDJSON enquanto a resposta é gerada e aguardar os metadados da avaliaç
 }
 ```
 
-O endpoint emite eventos `token`, depois `status` enquanto a avaliação é
-executada e, ao final, `metadata` com referências, flag de alucinação e
-confidence score. `ground_truth` pode ser omitido.
+Emite eventos `token`, `status` (`avaliando`) e `metadata` com referências, `hallucination_flag`, `confidence_score` e `latencias`.
