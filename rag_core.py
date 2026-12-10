@@ -593,12 +593,15 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 
 
-def _ollama_options(temperature: float) -> dict:
+def _ollama_options(temperature: float, top_p: Optional[float] = None) -> dict:
     """
     Parâmetros de amostragem do Ollama. Precisam ir dentro de "options":
     campos como "temperature" na raiz do payload são ignorados.
     """
-    return {"temperature": temperature, "num_ctx": OLLAMA_NUM_CTX}
+    opts = {"temperature": temperature, "num_ctx": OLLAMA_NUM_CTX}
+    if top_p is not None:
+        opts["top_p"] = top_p
+    return opts
 
 
 def _avisa_truncamento(data: dict, origem: str) -> None:
@@ -618,13 +621,17 @@ mlflow.set_experiment("E07.012-Depois-Collection_sb100-Tabelas-llama3.1_8b")
 
 # ── GERAÇÃO ──────────────────────────────────────────────────────────────
 
-def gerar_resposta_sync(prompt: str) -> str:
+def gerar_resposta_sync(
+    prompt: str,
+    temperature: float = 0.1,
+    top_p: Optional[float] = None,
+) -> str:
     """Geração bloqueante (sem streaming) — usada no modo em lote."""
     response = requests.post(OLLAMA_URL, json={
         "model": OLLAMA_MODEL,
         "prompt": prompt,
         "stream": False,
-        "options": _ollama_options(0.1),
+        "options": _ollama_options(temperature, top_p=top_p),
     })
     response.raise_for_status()
     data = response.json()
