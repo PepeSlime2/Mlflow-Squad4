@@ -1,0 +1,13 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+mlruns/
+mlartifacts/
+mlflow.db
+data/
+*.csv
+*.ipynb
+.env

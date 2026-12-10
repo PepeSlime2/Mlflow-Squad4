@@ -16,9 +16,12 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from typing import AsyncGenerator, Optional
 
+from dotenv import load_dotenv
 from sentence_transformers import util
 from sentence_transformers import SentenceTransformer
 from fastembed import SparseTextEmbedding
+
+load_dotenv()
 
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -41,11 +44,6 @@ print("Modelo sparse carregado.")
 
 # Pool pequeno só para paralelizar dense (GPU) x sparse (CPU) na hora da busca.
 _embed_executor = ThreadPoolExecutor(max_workers=2)
-
-# Guarda referências das tasks de avaliação em background para elas não
-# serem coletadas pelo GC antes de terminar (comportamento conhecido do
-# asyncio.create_task).
-_background_tasks: set[asyncio.Task] = set()
 
 embedding_cache = {}
 
@@ -174,52 +172,90 @@ def jina_rerank_score(pergunta, resposta, chunks):
     return 0.0
 
 
+def _normalizar_numero(num: str) -> set[str]:
+    variantes = {num, num.replace(",", "."), num.replace(".", ",")}
+    # Trata separador de milhar brasileiro (ex.: "3.500" <-> "3500")
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", num):
+        variantes.add(num.replace(".", ""))
+    return variantes
+
+
+def _extrair_numeros(texto: str, ignorar_listas: bool = False) -> list[str]:
+    if ignorar_listas:
+        # Remove marcadores de lista numerada Markdown ("1. ", "2. ")
+        texto = re.sub(r"(?m)^\s*\d+\.\s+", "", texto)
+    return re.findall(r"\b\d+(?:[.,]\d+)?\b", texto)
+
+
 def numeric_hallucination_check(resposta, chunks):
     """
-    Extrai números da resposta e verifica se existem nos chunks.
+    Extrai números da resposta (ignorando marcadores de lista) e verifica por
+    correspondência exata de token (não substring) se existem nos chunks.
     Retorna penalidade entre 0 (tudo ok) e 1 (todos inventados).
     """
-    numeros_resposta = re.findall(r"\b\d+(?:[.,]\d+)?\b", resposta)
+    numeros_resposta = _extrair_numeros(resposta, ignorar_listas=True)
     if not numeros_resposta:
         return 0.0
 
-    texto_chunks = " ".join(c["content"] for c in chunks[:5] if c.get("content"))
+    texto_chunks = " ".join(c["content"] for c in chunks if c.get("content"))
+    numeros_chunks = set()
+    for n in _extrair_numeros(texto_chunks):
+        numeros_chunks.update(_normalizar_numero(n))
 
-    inventados = 0
-    for num in numeros_resposta:
-        num_norm = num.replace(",", ".")
-        num_alt = num.replace(".", ",")
-        if num not in texto_chunks and num_norm not in texto_chunks and num_alt not in texto_chunks:
-            inventados += 1
+    inventados = sum(
+        1 for num in numeros_resposta
+        if not (_normalizar_numero(num) & numeros_chunks)
+    )
 
     penalidade = inventados / len(numeros_resposta)
     print(f"[NUMERIC CHECK] {inventados}/{len(numeros_resposta)} números ausentes → penalidade: {penalidade:.2f}")
     return penalidade
 
 
-def hallucination_flag(pergunta, resposta, chunks, judge_fidelidade=None, rerank_score=None, threshold=0.45):
+def hallucination_flag(
+    pergunta,
+    resposta,
+    chunks,
+    judge_fidelidade=None,
+    judge_alucinacao=None,
+    rerank_score=None,
+    threshold=0.40,
+):
     coverage = contextual_coverage(resposta, chunks)
 
-    if "não encontrei" in resposta.lower():
+    resp_lower = resposta.lower()
+    if "não encontrei" in resp_lower or "não consta na base" in resp_lower:
         return 0, coverage, 0.0
 
     if rerank_score is None:
         rerank_score = jina_rerank_score(pergunta, resposta, chunks)
 
-    numeric_penalty = numeric_hallucination_check(resposta, chunks)
+    tem_numeros = bool(_extrair_numeros(resposta, ignorar_listas=True))
+    numeric_penalty = numeric_hallucination_check(resposta, chunks) if tem_numeros else 0.0
 
-    # Pesos redistribuídos enquanto o reranker está desativado (rerank_score
-    # sempre 0.0 → peso original dele redistribuído proporcionalmente).
+    # Pesos normalizados (soma = 1.0), adaptados quando a resposta não contém números.
+    # Coverage tem peso menor quando há números porque embeddings são pouco sensíveis
+    # a troca de valores numéricos em frases quase idênticas.
     if judge_fidelidade is not None:
-        hallucination_score = (
-            0.15 * (1.0 - coverage)
-            + 0.20 * (1.0 - float(judge_fidelidade))
-            + 0.46 * numeric_penalty
-        )
+        fid = float(np.clip(float(judge_fidelidade), 0.0, 1.0))
+        if tem_numeros:
+            hallucination_score = (
+                0.55 * (1.0 - fid)
+                + 0.35 * numeric_penalty
+                + 0.10 * (1.0 - coverage)
+            )
+        else:
+            hallucination_score = 0.75 * (1.0 - fid) + 0.25 * (1.0 - coverage)
     else:
-        hallucination_score = 0.15 * (1.0 - coverage) + 0.30 * numeric_penalty
+        if tem_numeros:
+            hallucination_score = 0.35 * (1.0 - coverage) + 0.65 * numeric_penalty
+        else:
+            hallucination_score = 1.0 - coverage
 
-    flag = 1 if hallucination_score > threshold else 0
+    judge_sinalizou = bool(judge_alucinacao) and (
+        judge_fidelidade is None or float(judge_fidelidade) < 0.6
+    )
+    flag = 1 if (hallucination_score > threshold or judge_sinalizou) else 0
     return flag, coverage, hallucination_score
 
 
@@ -246,35 +282,57 @@ def compute_confidence_score(
 
 QDRANT_URL = "https://sb100qdrant.optin.com.br"
 API_KEY = "fwaoNYhMTH3vf2QfzrxajQ=="
-COLLECTION_NAME = "sb100_clone"
+COLLECTION_NAME = "sb100"
 
-SIMILARITY_THRESHOLD = 0.01  # score de fusão RRF, não é mais cosine similarity
+# "dense" para sb100_1024_struct_ovl10 (vetor_esparso usa opensearch, não bm25)
+# "hybrid_rrf" para coleções indexadas com Qdrant/bm25 (ex.: sb100_clone)
+RETRIEVAL_MODE = "hybrid_rrf"
+
+SIMILARITY_THRESHOLD = 0.01  # score de fusão RRF ou cosine similarity
 
 
-def search_chunks(pergunta, top_k=20, prefetch_k=40):
+def search_chunks(pergunta, top_k=20, prefetch_k=40, latencias: Optional[dict] = None):
     """
-    Busca híbrida (dense + sparse) via Query API do Qdrant com fusão RRF.
-    Dense (GPU) e sparse (CPU) são calculados em paralelo.
+    Busca via Query API do Qdrant (densa ou híbrida RRF conforme RETRIEVAL_MODE).
+    Se `latencias` for informado, preenche `vetorizacao_s` e `recuperacao_s`.
     """
-    future_dense = _embed_executor.submit(embed_query, pergunta)
-    future_sparse = _embed_executor.submit(embed_sparse_query, pergunta)
+    t_vet_ini = time.perf_counter()
+    if RETRIEVAL_MODE == "hybrid_rrf":
+        future_dense = _embed_executor.submit(embed_query, pergunta)
+        future_sparse = _embed_executor.submit(embed_sparse_query, pergunta)
+        dense_vector = future_dense.result().tolist()
+        sparse_vector = future_sparse.result()
+    else:
+        dense_vector = embed_query(pergunta).tolist()
+        sparse_vector = None
+    t_vet_fim = time.perf_counter()
 
-    dense_vector = future_dense.result().tolist()
-    sparse_vector = future_sparse.result()
+    if latencias is not None:
+        latencias["vetorizacao_s"] = round(t_vet_fim - t_vet_ini, 4)
 
+    t_rec_ini = time.perf_counter()
     query_url = f"{QDRANT_URL}/collections/{COLLECTION_NAME}/points/query"
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
 
-    payload = {
-        "prefetch": [
-            {"query": dense_vector, "using": "vetor_denso", "limit": prefetch_k},
-            {"query": sparse_vector, "using": "vetor_esparso", "limit": prefetch_k},
-        ],
-        "query": {"fusion": "rrf"},
-        "limit": top_k,
-        "with_payload": True,
-        "with_vector": True,
-    }
+    if RETRIEVAL_MODE == "hybrid_rrf":
+        payload = {
+            "prefetch": [
+                {"query": dense_vector, "using": "vetor_denso", "limit": prefetch_k},
+                {"query": sparse_vector, "using": "vetor_esparso", "limit": prefetch_k},
+            ],
+            "query": {"fusion": "rrf"},
+            "limit": top_k,
+            "with_payload": True,
+            "with_vector": True,
+        }
+    else:
+        payload = {
+            "query": dense_vector,
+            "using": "vetor_denso",
+            "limit": top_k,
+            "with_payload": True,
+            "with_vector": True,
+        }
 
     # (bug antigo corrigido: essa chamada era feita duas vezes)
     response = requests.post(query_url, headers=headers, json=payload)
@@ -288,7 +346,8 @@ def search_chunks(pergunta, top_k=20, prefetch_k=40):
     chunk_infos = []
 
     for r in results:
-        content = r["payload"].get("content", "")
+        pl = r.get("payload") or {}
+        content = pl.get("content", "")
 
         embedding = None
         if r.get("vector") and "vetor_denso" in r["vector"]:
@@ -298,14 +357,19 @@ def search_chunks(pergunta, top_k=20, prefetch_k=40):
         chunk_infos.append({
             "id": r.get("id"),
             "score": r.get("score"),
-            "titulo": r["payload"].get("titulo"),
-            "autores": r["payload"].get("autores"),
-            "pagina_pdf": r["payload"].get("pagina_pdf"),
-            "chunk_index": r["payload"].get("chunk_index"),
+            "titulo": pl.get("titulo"),
+            "autores": pl.get("autores"),
+            "pagina_pdf": pl.get("pagina_pdf"),
+            "chunk_index": pl.get("chunk_index"),
+            "tipo": pl.get("tipo"),
             "preview": content[:500],
             "content": content,
             "embedding": embedding,
+            "payload": pl,
         })
+
+    if latencias is not None:
+        latencias["recuperacao_s"] = round(time.perf_counter() - t_rec_ini, 4)
 
     return chunks, chunk_infos
 
@@ -351,7 +415,7 @@ Exemplo de tabela bem formatada:
 
 Se a informação não estiver no contexto, responda exatamente:
 "Esta informação não consta na base de dados consultada. Para obtermos um resultado diferente, prefere tentar uma nova busca de outra maneira?"
-
+{bloco_historico}
 CONTEXTO:
 {context}
 
@@ -420,12 +484,60 @@ Usuário visitante, sem perfil especializado informado.
 }
 
 
-def build_prompt(profile: str = "visitante") -> str:
+def _monta_query_com_historico(pergunta: str, historico: Optional[list[dict]]) -> str:
+    """
+    Concatenação simples com a última pergunta do usuário quando há histórico
+    na janela, mantendo o tema na busca do Qdrant sem latência extra.
+    """
+    if not historico:
+        return pergunta
+    for msg in reversed(historico):
+        if msg.get("role") == "user" and msg.get("content"):
+            ultima = msg["content"].strip()
+            if ultima and ultima.lower() != pergunta.strip().lower():
+                return f"{ultima} {pergunta}"
+            break
+    return pergunta
+
+
+def _formata_historico(historico: Optional[list[dict]], max_chars: int = 4000) -> str:
+    """Formata os turnos mais recentes da janela respeitando o orçamento de caracteres."""
+    if not historico:
+        return ""
+    linhas = []
+    total = 0
+    for msg in reversed(historico):
+        role = "Usuário" if msg.get("role") == "user" else "Assistente"
+        texto = (msg.get("content") or "").strip()
+        if not texto:
+            continue
+        entrada = f"{role}: {texto}"
+        if total + len(entrada) > max_chars and linhas:
+            break
+        linhas.append(entrada)
+        total += len(entrada)
+    if not linhas:
+        return ""
+    linhas.reverse()
+    corpo = "\n".join(linhas)
+    return (
+        "\nHISTÓRICO DA CONVERSA (use apenas para entender continuidade, referências e o tema atual; "
+        "fatos, doses e recomendações novos devem vir exclusivamente do CONTEXTO abaixo):\n"
+        f"{corpo}\n"
+    )
+
+
+def build_prompt(profile: str = "visitante", historico: Optional[list[dict]] = None) -> str:
     instrucoes = PERFIL_INSTRUCOES.get(
         profile,
         PERFIL_INSTRUCOES["visitante"],
     ).strip()
-    return BASE_TEMPLATE.replace("{perfil_instrucoes}", instrucoes)
+    bloco_hist = _formata_historico(historico)
+    return (
+        BASE_TEMPLATE
+        .replace("{perfil_instrucoes}", instrucoes)
+        .replace("{bloco_historico}", bloco_hist)
+    )
 
 
 JUDGE_PROMPT_TEMPLATE = """
@@ -446,15 +558,62 @@ Avalie a resposta nos seguintes critérios e responda APENAS com um JSON válido
   "fidelidade": <0 a 1, se a resposta é fiel ao contexto sem inventar>,
   "relevancia": <0 a 1, se a resposta responde à pergunta>,
   "completude": <0 a 1, se a resposta cobre o essencial>,
+  "alucinacao": <true se a resposta afirmar fato, recomendação ou número ausente no contexto; false se tudo estiver suportado ou se a resposta declarar corretamente que a informação não consta na base>,
+  "trechos_nao_suportados": [<lista curta com trechos inventados, ou [] se não houver>],
   "veredicto": "<APROVADA|REPROVADA>"
 }}
 """
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-OLLAMA_MODEL = "llama3.1:8b"
+JUDGE_FORMAT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "fidelidade": {"type": "number"},
+        "relevancia": {"type": "number"},
+        "completude": {"type": "number"},
+        "alucinacao": {"type": "boolean"},
+        "trechos_nao_suportados": {"type": "array", "items": {"type": "string"}},
+        "veredicto": {"type": "string", "enum": ["APROVADA", "REPROVADA"]},
+    },
+    "required": [
+        "fidelidade",
+        "relevancia",
+        "completude",
+        "alucinacao",
+        "trechos_nao_suportados",
+        "veredicto",
+    ],
+}
+
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
+
+# Janela de contexto do Ollama. Sem isso vale o padrão do servidor, e um
+# prompt maior (template + perfil + 5 chunks, ou o judge com contexto +
+# resposta) é truncado silenciosamente.
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+
+
+def _ollama_options(temperature: float) -> dict:
+    """
+    Parâmetros de amostragem do Ollama. Precisam ir dentro de "options":
+    campos como "temperature" na raiz do payload são ignorados.
+    """
+    return {"temperature": temperature, "num_ctx": OLLAMA_NUM_CTX}
+
+
+def _avisa_truncamento(data: dict, origem: str) -> None:
+    """Alerta quando o prompt chegou perto do limite de contexto."""
+    usados = data.get("prompt_eval_count")
+    if usados and usados >= OLLAMA_NUM_CTX * 0.95:
+        print(
+            f"[OLLAMA] Aviso ({origem}): prompt usou {usados} de {OLLAMA_NUM_CTX} "
+            "tokens de contexto; pode ter sido truncado. Aumente OLLAMA_NUM_CTX."
+        )
 
 os.environ["MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING"] = "true"
-mlflow.set_tracking_uri("http://localhost:5000")
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
+mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+mlflow.set_experiment("E07.012-Depois-Collection_sb100-Tabelas-llama3.1_8b")
 
 
 # ── GERAÇÃO ──────────────────────────────────────────────────────────────
@@ -464,11 +623,13 @@ def gerar_resposta_sync(prompt: str) -> str:
     response = requests.post(OLLAMA_URL, json={
         "model": OLLAMA_MODEL,
         "prompt": prompt,
-        "temperature": 0.1,
         "stream": False,
+        "options": _ollama_options(0.1),
     })
     response.raise_for_status()
-    return response.json().get("response", "")
+    data = response.json()
+    _avisa_truncamento(data, "geracao")
+    return data.get("response", "")
 
 
 async def generate_stream(
@@ -483,8 +644,8 @@ async def generate_stream(
     payload = {
         "model": OLLAMA_MODEL,
         "prompt": prompt,
-        "temperature": temperature,
         "stream": True,
+        "options": _ollama_options(temperature),
     }
     async with httpx.AsyncClient(timeout=None) as client:
         async with client.stream("POST", OLLAMA_URL, json=payload) as response:
@@ -497,42 +658,74 @@ async def generate_stream(
                 if token:
                     yield token
                 if data.get("done"):
+                    _avisa_truncamento(data, "stream")
                     break
 
 
 # ── AVALIAÇÃO (judge + hallucination + confidence + mlflow) ─────────────
-# Roda sempre DEPOIS da resposta já ter sido entregue ao usuário.
+# Nos fluxos de streaming, roda depois que todos os tokens já foram enviados.
 
-def _avaliar_e_logar_sync(pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context):
+def _avaliar_e_logar_sync(
+    pergunta,
+    resposta_final,
+    chunk_infos,
+    context,
+    ground_truth,
+    tempo,
+    top_context,
+    latencias: Optional[dict] = None,
+    conversa_id: Optional[str] = None,
+    turnos_historico: int = 0,
+):
+    t_met_ini = time.perf_counter()
+    latencias = dict(latencias) if latencias is not None else {}
+
     with mlflow.start_run(run_name="SB100_RAG"):
         mlflow.log_param("model", OLLAMA_MODEL)
+        mlflow.log_param("collection_name", COLLECTION_NAME)
         mlflow.log_param("embedding_model", "Qwen3-Embedding-0.6B")
-        mlflow.log_param("sparse_model", "Qdrant/bm25")
-        mlflow.log_param("retrieval_mode", "hybrid_rrf")
+        mlflow.log_param("sparse_model", "Qdrant/bm25" if RETRIEVAL_MODE == "hybrid_rrf" else "none")
+        mlflow.log_param("retrieval_mode", RETRIEVAL_MODE)
         mlflow.log_param("device", device)
         mlflow.log_param("pergunta", pergunta)
         mlflow.log_param("similarity_threshold", SIMILARITY_THRESHOLD)
+        if conversa_id:
+            mlflow.log_param("conversa_id", conversa_id)
+        mlflow.log_metric("turnos_historico", int(turnos_historico))
         mlflow.log_metric("chunks_recuperados_total", len(chunk_infos))
         mlflow.log_metric("chunks_apos_filtro", len(top_context))
 
+        t_judge_ini = time.perf_counter()
         judge_response = requests.post(OLLAMA_URL, json={
             "model": OLLAMA_MODEL,
             "prompt": JUDGE_PROMPT_TEMPLATE.format(pergunta=pergunta, context=context, resposta=resposta_final),
-            "temperature": 0.0,
+            "format": JUDGE_FORMAT_SCHEMA,
             "stream": False,
+            "options": _ollama_options(0.0),
         })
         judge_response.raise_for_status()
-        judge_raw = judge_response.json().get("response", "{}")
+        judge_data = judge_response.json()
+        latencias["judge_s"] = round(time.perf_counter() - t_judge_ini, 4)
+        _avisa_truncamento(judge_data, "judge")
+        judge_raw = judge_data.get("response", "{}")
 
         try:
             judge_clean = re.sub(r"<think>.*?</think>", "", judge_raw, flags=re.DOTALL).strip()
             judge_result = json.loads(judge_clean)
         except (json.JSONDecodeError, ValueError):
-            judge_result = {"fidelidade": 0, "relevancia": 0, "completude": 0, "veredicto": "ERRO"}
+            judge_result = {
+                "fidelidade": 0,
+                "relevancia": 0,
+                "completude": 0,
+                "alucinacao": False,
+                "trechos_nao_suportados": [],
+                "veredicto": "ERRO",
+            }
 
         mlflow.log_metric("judge_fidelidade", float(judge_result.get("fidelidade", 0)))
         mlflow.log_metric("judge_relevancia", float(judge_result.get("relevancia", 0)))
         mlflow.log_metric("judge_completude", float(judge_result.get("completude", 0)))
+        mlflow.log_metric("judge_alucinacao", 1 if judge_result.get("alucinacao") else 0)
         mlflow.log_metric("judge_aprovada", 1 if judge_result.get("veredicto") == "APROVADA" else 0)
 
         sorted_chunks = sorted(chunk_infos, key=lambda x: x["score"], reverse=True)
@@ -557,8 +750,9 @@ def _avaliar_e_logar_sync(pergunta, resposta_final, chunk_infos, context, ground
         avg_chunk_score = float(np.mean(scores)) if scores else 0.0
 
         h_flag, coverage, h_score = hallucination_flag(
-            pergunta, resposta_final, chunk_infos,
+            pergunta, resposta_final, top_context or chunk_infos,
             judge_fidelidade=judge_result.get("fidelidade"),
+            judge_alucinacao=judge_result.get("alucinacao"),
             rerank_score=0.0,
         )
 
@@ -570,8 +764,25 @@ def _avaliar_e_logar_sync(pergunta, resposta_final, chunk_infos, context, ground
             avg_chunk_score=avg_chunk_score,
         )
 
+        latencias["metricas_s"] = round(time.perf_counter() - t_met_ini, 4)
+        latencias["total_s"] = round(
+            latencias.get("vetorizacao_s", 0.0)
+            + latencias.get("recuperacao_s", 0.0)
+            + latencias.get("geracao_s", 0.0)
+            + latencias["metricas_s"],
+            4,
+        )
+
         mlflow.log_metric("confidence_score", confidence_score)
         mlflow.log_metric("tempo_resposta", float(tempo))
+        mlflow.log_metric("latencia_vetorizacao_s", float(latencias.get("vetorizacao_s", 0.0)))
+        mlflow.log_metric("latencia_recuperacao_s", float(latencias.get("recuperacao_s", 0.0)))
+        mlflow.log_metric("latencia_geracao_s", float(latencias.get("geracao_s", 0.0)))
+        if "ttft_s" in latencias:
+            mlflow.log_metric("latencia_ttft_s", float(latencias["ttft_s"]))
+        mlflow.log_metric("latencia_judge_s", float(latencias.get("judge_s", 0.0)))
+        mlflow.log_metric("latencia_metricas_s", float(latencias["metricas_s"]))
+        mlflow.log_metric("latencia_total_s", float(latencias["total_s"]))
         mlflow.log_metric("similarity_pergunta", float(similarity_pergunta))
         mlflow.log_metric("similarity_chunks", float(similarity_chunks))
         mlflow.log_metric("ari_grade", float(ari))
@@ -595,6 +806,7 @@ def _avaliar_e_logar_sync(pergunta, resposta_final, chunk_infos, context, ground
             "hallucination_flag": h_flag,
             "confidence_score": confidence_score,
             "judge": judge_result,
+            "latencias": latencias,
         }
         mlflow.log_dict(trace, "rag_trace.json")
 
@@ -618,33 +830,36 @@ def _avaliar_e_logar_sync(pergunta, resposta_final, chunk_infos, context, ground
             "judge_completude": [judge_result.get("completude", 0)],
             "judge_veredicto": [judge_result.get("veredicto", "ERRO")],
             "tempo": [tempo],
+            "latencia_vetorizacao_s": [latencias.get("vetorizacao_s", 0.0)],
+            "latencia_recuperacao_s": [latencias.get("recuperacao_s", 0.0)],
+            "latencia_geracao_s": [latencias.get("geracao_s", 0.0)],
+            "latencia_metricas_s": [latencias["metricas_s"]],
+            "latencia_total_s": [latencias["total_s"]],
         })
         mlflow.log_table(eval_table, "eval/evaluation.json")
         mlflow.log_text(pergunta, "inputs/pergunta_original.txt")
         mlflow.log_text(resposta_final, "outputs/resposta.txt")
 
+        ttft_txt = f" (TTFT={latencias['ttft_s']:.2f}s)" if "ttft_s" in latencias else ""
         print("\n==============================")
         print("Pergunta:", pergunta)
         print("Hallucination Flag:", h_flag, "| Confidence:", confidence_score)
         print("Judge:", judge_result)
+        print(
+            f"Latências: vetorização={latencias.get('vetorizacao_s', 0.0):.2f}s"
+            f" | recuperação={latencias.get('recuperacao_s', 0.0):.2f}s"
+            f" | geração={latencias.get('geracao_s', 0.0):.2f}s{ttft_txt}"
+            f" | métricas={latencias['metricas_s']:.2f}s (judge={latencias.get('judge_s', 0.0):.2f}s)"
+            f" | total={latencias['total_s']:.2f}s"
+        )
         print("==============================\n")
 
         return {
             "h_flag": h_flag,
             "refs_principais": refs_principais,
             "confidence_score": confidence_score,
+            "latencias": latencias,
         }
-
-
-async def _avaliar_e_logar_async(pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context):
-    """Wrapper async: roda a avaliação síncrona numa thread separada para
-    não travar o event loop enquanto outras perguntas estão sendo servidas."""
-    try:
-        await asyncio.to_thread(
-            _avaliar_e_logar_sync, pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context
-        )
-    except Exception as e:
-        print(f"[AVALIACAO BACKGROUND] Erro: {e}")
 
 
 _avaliacao_lock = threading.Lock()
@@ -670,32 +885,45 @@ async def perguntar_avaliador_stream(
     Fluxo do Chat avaliador com streaming. A avaliação aguarda o mesmo texto
     que foi transmitido e os metadados só são emitidos quando ela termina.
     """
-    start_time = time.time()
+    start_time = time.perf_counter()
+    latencias: dict = {}
 
-    chunks, chunk_infos = await asyncio.to_thread(search_chunks, pergunta, 20)
+    chunks, chunk_infos = await asyncio.to_thread(search_chunks, pergunta, 20, 40, latencias)
     top_context = _filtra_top_context(chunk_infos)
 
     if not top_context:
+        latencias["geracao_s"] = 0.0
+        latencias["metricas_s"] = 0.0
+        latencias["total_s"] = round(time.perf_counter() - start_time, 4)
         yield {"tipo": "token", "conteudo": MSG_SEM_CONTEXTO}
-        yield {"tipo": "metadata", "referencias_principais": [], "hallucination_flag": 0}
+        yield {
+            "tipo": "metadata",
+            "referencias_principais": [],
+            "hallucination_flag": 0,
+            "latencias": latencias,
+        }
         return
 
     context = _monta_context(top_context)
     prompt_final = build_prompt(profile).format(pergunta=pergunta, context=context)
 
     partes = []
+    t_gen_ini = time.perf_counter()
     async for token in generate_stream(prompt_final):
+        if "ttft_s" not in latencias:
+            latencias["ttft_s"] = round(time.perf_counter() - t_gen_ini, 4)
         partes.append(token)
         yield {"tipo": "token", "conteudo": token}
+    latencias["geracao_s"] = round(time.perf_counter() - t_gen_ini, 4)
 
     yield {"tipo": "status", "etapa": "avaliando"}
 
     resposta_final = normalize_markdown("".join(partes))
-    tempo = time.time() - start_time
+    tempo = time.perf_counter() - start_time
 
     resultado = await asyncio.to_thread(
         _avaliar_serializado,
-        pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context,
+        pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context, latencias,
     )
 
     yield {
@@ -703,6 +931,7 @@ async def perguntar_avaliador_stream(
         "referencias_principais": resultado["refs_principais"],
         "hallucination_flag": resultado["h_flag"],
         "confidence_score": resultado["confidence_score"],
+        "latencias": resultado["latencias"],
     }
 
 
@@ -713,64 +942,145 @@ async def perguntar_stream(
     ground_truth: str = "",
     profile: str = "visitante",
     temperature: float = 0.1,
-) -> AsyncGenerator[str, None]:
+    historico: Optional[list[dict]] = None,
+    conversa_id: Optional[str] = None,
+) -> AsyncGenerator[dict, None]:
     """
-    Gera a resposta em streaming (token a token) para o front. A avaliação
-    (judge/hallucination/confidence/mlflow) roda em background depois que
-    o último token já foi enviado — não bloqueia o usuário.
-    """
-    start_time = time.time()
+    Fluxo do chat com streaming. Emite eventos:
+      {"tipo": "token", "conteudo": ...}   — um por token gerado
+      {"tipo": "metadata", ...}            — uma vez, ao final
 
-    chunks, chunk_infos = await asyncio.to_thread(search_chunks, pergunta, 20)
+    Busca, geração e avaliação rodam UMA única vez: os metadados
+    (referências, chunks, hallucination_flag, latencias) vêm da mesma
+    execução que produziu os tokens já entregues ao usuário.
+    """
+    start_time = time.perf_counter()
+    latencias: dict = {}
+    query_busca = _monta_query_com_historico(pergunta, historico)
+    turnos_historico = len(historico) // 2 if historico else 0
+
+    chunks, chunk_infos = await asyncio.to_thread(search_chunks, query_busca, 20, 40, latencias)
     top_context = _filtra_top_context(chunk_infos)
 
     if not top_context:
-        yield "Esta informação não consta na base de dados consultada. Para obtermos um resultado diferente, prefere tentar uma nova busca de outra maneira?"
+        latencias["geracao_s"] = 0.0
+        latencias["metricas_s"] = 0.0
+        latencias["total_s"] = round(time.perf_counter() - start_time, 4)
+        yield {"tipo": "token", "conteudo": MSG_SEM_CONTEXTO}
+        yield {
+            "tipo": "metadata",
+            "referencias_principais": [],
+            "chunks": chunk_infos,
+            "hallucination_flag": 0,
+            "latencias": latencias,
+        }
         return
 
     context = _monta_context(top_context)
-    prompt_final = build_prompt(profile).format(pergunta=pergunta, context=context)
+    prompt_final = build_prompt(profile, historico=historico).format(
+        pergunta=pergunta,
+        context=context,
+    )
 
     resposta_parts = []
+    t_gen_ini = time.perf_counter()
     async for token in generate_stream(prompt_final, temperature=temperature):
+        if "ttft_s" not in latencias:
+            latencias["ttft_s"] = round(time.perf_counter() - t_gen_ini, 4)
         resposta_parts.append(token)
-        yield token
+        yield {"tipo": "token", "conteudo": token}
+    latencias["geracao_s"] = round(time.perf_counter() - t_gen_ini, 4)
 
     resposta_final = normalize_markdown("".join(resposta_parts))
-    tempo = time.time() - start_time
+    tempo = time.perf_counter() - start_time
 
-    task = asyncio.create_task(
-        _avaliar_e_logar_async(pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context)
-    )
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
+    # Avaliação numa thread para não travar o event loop. Os tokens já foram
+    # todos enviados; aqui só falta o evento de metadata.
+    try:
+        resultado = await asyncio.to_thread(
+            _avaliar_e_logar_sync,
+            query_busca,
+            resposta_final,
+            chunk_infos,
+            context,
+            ground_truth,
+            tempo,
+            top_context,
+            latencias,
+            conversa_id,
+            turnos_historico,
+        )
+    except Exception as e:
+        print(f"[AVALIACAO STREAM] Erro: {e!r}")
+        yield {
+            "tipo": "metadata",
+            "referencias_principais": [],
+            "chunks": chunk_infos,
+            "hallucination_flag": None,
+            "latencias": latencias,
+            "erro_metadata": str(e),
+        }
+        return
+
+    yield {
+        "tipo": "metadata",
+        "referencias_principais": resultado["refs_principais"],
+        "chunks": chunk_infos,
+        "hallucination_flag": resultado["h_flag"],
+        "confidence_score": resultado["confidence_score"],
+        "latencias": resultado["latencias"],
+    }
 
 
 # ── FLUXO EM LOTE (sem streaming, usado para avaliação/testes) ──────────
 
-def perguntar(pergunta, ground_truth="", profile="visitante"):
+def perguntar(
+    pergunta,
+    ground_truth="",
+    profile="visitante",
+    historico: Optional[list[dict]] = None,
+    conversa_id: Optional[str] = None,
+):
     """
     Versão síncrona e bloqueante: espera resposta + avaliação completas
     antes de retornar. Útil para `perguntar_lote` / rodadas de teste, onde
     não existe front esperando streaming.
     """
-    start_time = time.time()
+    start_time = time.perf_counter()
+    latencias: dict = {}
+    query_busca = _monta_query_com_historico(pergunta, historico)
+    turnos_historico = len(historico) // 2 if historico else 0
 
-    chunks, chunk_infos = search_chunks(pergunta, top_k=20)
+    chunks, chunk_infos = search_chunks(query_busca, top_k=20, latencias=latencias)
     top_context = _filtra_top_context(chunk_infos)
 
     if not top_context:
         return "Esta informação não consta na base de dados consultada. Para obtermos um resultado diferente, prefere tentar uma nova busca de outra maneira?", chunk_infos, [], 0
 
     context = _monta_context(top_context)
-    prompt_final = build_prompt(profile).format(pergunta=pergunta, context=context)
-    resposta = gerar_resposta_sync(prompt_final)
-    resposta_final = normalize_markdown(resposta)
+    prompt_final = build_prompt(profile, historico=historico).format(
+        pergunta=pergunta,
+        context=context,
+    )
 
-    tempo = time.time() - start_time
+    t_gen_ini = time.perf_counter()
+    resposta = gerar_resposta_sync(prompt_final)
+    latencias["geracao_s"] = round(time.perf_counter() - t_gen_ini, 4)
+
+    resposta_final = normalize_markdown(resposta)
+    tempo = time.perf_counter() - start_time
 
     resultado = _avaliar_e_logar_sync(
-        pergunta, resposta_final, chunk_infos, context, ground_truth, tempo, top_context
+        query_busca,
+        resposta_final,
+        chunk_infos,
+        context,
+        ground_truth,
+        tempo,
+        top_context,
+        latencias,
+        conversa_id,
+        turnos_historico,
     )
 
     return resposta_final, chunk_infos, resultado["refs_principais"], resultado["h_flag"]

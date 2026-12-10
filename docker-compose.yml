@@ -1,0 +1,83 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sb100-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_BIND:-5433}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sb100}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sb100_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-sb100}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sb100} -d ${POSTGRES_DB:-sb100}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: sb100-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_BIND:-6379}:6379"
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --save "" --appendonly no --requirepass "$$REDIS_PASSWORD"
+        else
+          exec redis-server --save "" --appendonly no
+        fi
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            redis-cli -a "$$REDIS_PASSWORD" ping
+          else
+            redis-cli ping
+          fi
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sb100-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg2://${POSTGRES_USER:-sb100}:${POSTGRES_PASSWORD:-sb100_pass}@postgres:5432/${POSTGRES_DB:-sb100}}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379/0}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434/api/generate}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://host.docker.internal:5000}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-troque-esta-chave-secreta-com-pelo-menos-32-caracteres-em-producao}
+      JWT_EXPIRE_DAYS: ${JWT_EXPIRE_DAYS:-7}
+      MAX_TURNOS_JANELA: ${MAX_TURNOS_JANELA:-5}
+      REDIS_WINDOW_TTL: ${REDIS_WINDOW_TTL:-1800}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+
+volumes:
+  pgdata:
+  hf_cache:
