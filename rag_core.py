@@ -12,18 +12,16 @@ import pandas as pd
 import re
 import threading
 import unicodedata
+import sys
 
 from concurrent.futures import ThreadPoolExecutor
 from typing import AsyncGenerator, Optional
 
 from dotenv import load_dotenv
-from sentence_transformers import util
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import CrossEncoder, SentenceTransformer, util
 from fastembed import SparseTextEmbedding
 
 load_dotenv()
-
-
 device = "cuda" if torch.cuda.is_available() else "cpu"
 print(f"Rodando embeddings em: {device}")
 
@@ -41,6 +39,27 @@ model.max_seq_length = 4096
 print("Carregando modelo sparse (BM25)...")
 sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
 print("Modelo sparse carregado.")
+
+USE_RERANKER = os.getenv("USE_RERANKER", "true").lower() == "true"
+RERANKER_MODEL = os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
+RETRIEVAL_TOP_K = 30
+RETRIEVAL_PREFETCH_K = 60
+RERANK_TOP_K = 6
+RERANK_MIN_K = 3
+RERANK_THRESHOLD = 0.15       # limiar absoluto sobre score sigmoid [0, 1]
+RERANK_RELATIVE_RATIO = 0.30  # descarta chunks muito abaixo do melhor (após RERANK_MIN_K)
+
+reranker_model: Optional[CrossEncoder] = None
+if USE_RERANKER:
+    print(f"Carregando reranker ({RERANKER_MODEL}) em: {device}...")
+    _rr_kwargs = {"torch_dtype": torch.float16} if device == "cuda" else {}
+    reranker_model = CrossEncoder(
+        RERANKER_MODEL,
+        device=device,
+        max_length=1024,
+        activation_fn=torch.nn.Sigmoid(),
+    )
+    print("Reranker carregado.")
 
 # Pool pequeno só para paralelizar dense (GPU) x sparse (CPU) na hora da busca.
 _embed_executor = ThreadPoolExecutor(max_workers=2)
@@ -291,7 +310,12 @@ RETRIEVAL_MODE = "hybrid_rrf"
 SIMILARITY_THRESHOLD = 0.01  # score de fusão RRF ou cosine similarity
 
 
-def search_chunks(pergunta, top_k=20, prefetch_k=40, latencias: Optional[dict] = None):
+def search_chunks(
+    pergunta,
+    top_k=RETRIEVAL_TOP_K,
+    prefetch_k=RETRIEVAL_PREFETCH_K,
+    latencias: Optional[dict] = None,
+):
     """
     Busca via Query API do Qdrant (densa ou híbrida RRF conforme RETRIEVAL_MODE).
     Se `latencias` for informado, preenche `vetorizacao_s` e `recuperacao_s`.
@@ -382,8 +406,48 @@ def _monta_context(top_context):
 
 
 def _filtra_top_context(chunk_infos):
-    top_context = sorted(chunk_infos, key=lambda x: x["score"], reverse=True)[:5]
+    top_context = sorted(chunk_infos, key=lambda x: x["score"], reverse=True)[:RERANK_TOP_K]
     return [c for c in top_context if c["score"] >= SIMILARITY_THRESHOLD]
+
+
+def _rerank_e_filtra_top_context(
+    pergunta: str,
+    chunk_infos: list[dict],
+    latencias: Optional[dict] = None,
+) -> list[dict]:
+    """
+    Reordena os candidatos do Qdrant com CrossEncoder (BAAI/bge-reranker-v2-m3,
+    score sigmoid [0, 1]) e seleciona os top RERANK_TOP_K acima de RERANK_THRESHOLD.
+    """
+    if not chunk_infos:
+        return []
+    if not USE_RERANKER or reranker_model is None:
+        return _filtra_top_context(chunk_infos)
+
+    t_rr_ini = time.perf_counter()
+    pares = [(pergunta, c.get("content", "")) for c in chunk_infos]
+    scores = reranker_model.predict(pares, batch_size=16, show_progress_bar=False)
+
+    for c, s in zip(chunk_infos, scores):
+        c["rrf_score"] = c.get("score")
+        c["rerank_score"] = float(s)
+        c["score"] = float(s)
+
+    if latencias is not None:
+        latencias["rerank_s"] = round(time.perf_counter() - t_rr_ini, 4)
+
+    ordenados = sorted(chunk_infos, key=lambda x: x["score"], reverse=True)[:RERANK_TOP_K]
+    validos = [c for c in ordenados if c["score"] >= RERANK_THRESHOLD]
+    if not validos:
+        return []
+
+    melhor_score = validos[0]["score"]
+    corte_relativo = melhor_score * RERANK_RELATIVE_RATIO
+    filtrados = [
+        c for idx, c in enumerate(validos)
+        if idx < RERANK_MIN_K or c["score"] >= corte_relativo
+    ]
+    return filtrados
 
 
 # ── PROMPTS ──────────────────────────────────────────────────────────────
@@ -391,7 +455,7 @@ def _filtra_top_context(chunk_infos):
 BASE_TEMPLATE = """
 Você é o Agente SB100, assistente científico especializado.
 
-Responda usando EXCLUSIVAMENTE o CONTEXTO. Não invente, não use conhecimento externo e não adicione informações, recomendações ou inferências que não estejam no contexto. Adaptar-se ao perfil do usuário muda apenas a linguagem, a ordem e a ênfase, nunca o conteúdo permitido.
+Responda usando EXCLUSIVAMENTE o CONTEXTO. Não invente, não use conhecimento externo e não adicione informações, recomendações ou inferências que não estejam no contexto. Antes de extrair qualquer número, profundidade ou recomendação, verifique se o trecho corresponde exatamente à cultura, fase e unidade pedidas na pergunta (por exemplo, não use dados de citros para responder sobre cana-de-açúcar, nem confunda g/planta com g/kg). Adaptar-se ao perfil do usuário muda apenas a linguagem, a ordem e a ênfase, nunca o conteúdo permitido.
 
 PERFIL DO USUÁRIO:
 {perfil_instrucoes}
@@ -585,7 +649,7 @@ JUDGE_FORMAT_SCHEMA = {
 }
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
+OLLAMA_MODEL = os.getenv("", "qwen3:4b")
 
 # Janela de contexto do Ollama. Sem isso vale o padrão do servidor, e um
 # prompt maior (template + perfil + 5 chunks, ou o judge com contexto +
@@ -616,7 +680,7 @@ def _avisa_truncamento(data: dict, origem: str) -> None:
 os.environ["MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING"] = "true"
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-mlflow.set_experiment("E07.012-Depois-Collection_sb100-Tabelas-llama3.1_8b")
+mlflow.set_experiment("TestePipelineTime")
 
 
 # ── GERAÇÃO ──────────────────────────────────────────────────────────────
@@ -627,12 +691,13 @@ def gerar_resposta_sync(
     top_p: Optional[float] = None,
 ) -> str:
     """Geração bloqueante (sem streaming) — usada no modo em lote."""
-    response = requests.post(OLLAMA_URL, json={
+    payload = {
         "model": OLLAMA_MODEL,
         "prompt": prompt,
         "stream": False,
         "options": _ollama_options(temperature, top_p=top_p),
-    })
+    }
+    response = requests.post(OLLAMA_URL, json=payload)
     response.raise_for_status()
     data = response.json()
     _avisa_truncamento(data, "geracao")
@@ -693,6 +758,7 @@ def _avaliar_e_logar_sync(
         mlflow.log_param("embedding_model", "Qwen3-Embedding-0.6B")
         mlflow.log_param("sparse_model", "Qdrant/bm25" if RETRIEVAL_MODE == "hybrid_rrf" else "none")
         mlflow.log_param("retrieval_mode", RETRIEVAL_MODE)
+        mlflow.log_param("reranker_model", RERANKER_MODEL if USE_RERANKER else "none")
         mlflow.log_param("device", device)
         mlflow.log_param("pergunta", pergunta)
         mlflow.log_param("similarity_threshold", SIMILARITY_THRESHOLD)
@@ -703,13 +769,14 @@ def _avaliar_e_logar_sync(
         mlflow.log_metric("chunks_apos_filtro", len(top_context))
 
         t_judge_ini = time.perf_counter()
-        judge_response = requests.post(OLLAMA_URL, json={
+        judge_payload = {
             "model": OLLAMA_MODEL,
             "prompt": JUDGE_PROMPT_TEMPLATE.format(pergunta=pergunta, context=context, resposta=resposta_final),
             "format": JUDGE_FORMAT_SCHEMA,
             "stream": False,
             "options": _ollama_options(0.0),
-        })
+        }
+        judge_response = requests.post(OLLAMA_URL, json=judge_payload)
         judge_response.raise_for_status()
         judge_data = judge_response.json()
         latencias["judge_s"] = round(time.perf_counter() - t_judge_ini, 4)
@@ -753,7 +820,8 @@ def _avaliar_e_logar_sync(
         ari = textstat.automated_readability_index(resposta_final)
         p, r, f1, em = token_metrics(resposta_final, ground_truth)
 
-        scores = [c["score"] for c in chunk_infos if c["score"]]
+        contexto_scores = top_context or chunk_infos
+        scores = [c["score"] for c in contexto_scores if c.get("score") is not None]
         avg_chunk_score = float(np.mean(scores)) if scores else 0.0
 
         h_flag, coverage, h_score = hallucination_flag(
@@ -775,6 +843,7 @@ def _avaliar_e_logar_sync(
         latencias["total_s"] = round(
             latencias.get("vetorizacao_s", 0.0)
             + latencias.get("recuperacao_s", 0.0)
+            + latencias.get("rerank_s", 0.0)
             + latencias.get("geracao_s", 0.0)
             + latencias["metricas_s"],
             4,
@@ -784,6 +853,8 @@ def _avaliar_e_logar_sync(
         mlflow.log_metric("tempo_resposta", float(tempo))
         mlflow.log_metric("latencia_vetorizacao_s", float(latencias.get("vetorizacao_s", 0.0)))
         mlflow.log_metric("latencia_recuperacao_s", float(latencias.get("recuperacao_s", 0.0)))
+        if "rerank_s" in latencias:
+            mlflow.log_metric("latencia_rerank_s", float(latencias["rerank_s"]))
         mlflow.log_metric("latencia_geracao_s", float(latencias.get("geracao_s", 0.0)))
         if "ttft_s" in latencias:
             mlflow.log_metric("latencia_ttft_s", float(latencias["ttft_s"]))
@@ -848,6 +919,7 @@ def _avaliar_e_logar_sync(
         mlflow.log_text(resposta_final, "outputs/resposta.txt")
 
         ttft_txt = f" (TTFT={latencias['ttft_s']:.2f}s)" if "ttft_s" in latencias else ""
+        rr_txt = f" | rerank={latencias['rerank_s']:.2f}s" if "rerank_s" in latencias else ""
         print("\n==============================")
         print("Pergunta:", pergunta)
         print("Hallucination Flag:", h_flag, "| Confidence:", confidence_score)
@@ -855,6 +927,7 @@ def _avaliar_e_logar_sync(
         print(
             f"Latências: vetorização={latencias.get('vetorizacao_s', 0.0):.2f}s"
             f" | recuperação={latencias.get('recuperacao_s', 0.0):.2f}s"
+            f"{rr_txt}"
             f" | geração={latencias.get('geracao_s', 0.0):.2f}s{ttft_txt}"
             f" | métricas={latencias['metricas_s']:.2f}s (judge={latencias.get('judge_s', 0.0):.2f}s)"
             f" | total={latencias['total_s']:.2f}s"
@@ -895,8 +968,10 @@ async def perguntar_avaliador_stream(
     start_time = time.perf_counter()
     latencias: dict = {}
 
-    chunks, chunk_infos = await asyncio.to_thread(search_chunks, pergunta, 20, 40, latencias)
-    top_context = _filtra_top_context(chunk_infos)
+    chunks, chunk_infos = await asyncio.to_thread(
+        search_chunks, pergunta, RETRIEVAL_TOP_K, RETRIEVAL_PREFETCH_K, latencias
+    )
+    top_context = await asyncio.to_thread(_rerank_e_filtra_top_context, pergunta, chunk_infos, latencias)
 
     if not top_context:
         latencias["geracao_s"] = 0.0
@@ -966,8 +1041,10 @@ async def perguntar_stream(
     query_busca = _monta_query_com_historico(pergunta, historico)
     turnos_historico = len(historico) // 2 if historico else 0
 
-    chunks, chunk_infos = await asyncio.to_thread(search_chunks, query_busca, 20, 40, latencias)
-    top_context = _filtra_top_context(chunk_infos)
+    chunks, chunk_infos = await asyncio.to_thread(
+        search_chunks, query_busca, RETRIEVAL_TOP_K, RETRIEVAL_PREFETCH_K, latencias
+    )
+    top_context = await asyncio.to_thread(_rerank_e_filtra_top_context, query_busca, chunk_infos, latencias)
 
     if not top_context:
         latencias["geracao_s"] = 0.0
@@ -1058,8 +1135,10 @@ def perguntar(
     query_busca = _monta_query_com_historico(pergunta, historico)
     turnos_historico = len(historico) // 2 if historico else 0
 
-    chunks, chunk_infos = search_chunks(query_busca, top_k=20, latencias=latencias)
-    top_context = _filtra_top_context(chunk_infos)
+    chunks, chunk_infos = search_chunks(
+        query_busca, top_k=RETRIEVAL_TOP_K, prefetch_k=RETRIEVAL_PREFETCH_K, latencias=latencias
+    )
+    top_context = _rerank_e_filtra_top_context(query_busca, chunk_infos, latencias)
 
     if not top_context:
         return "Esta informação não consta na base de dados consultada. Para obtermos um resultado diferente, prefere tentar uma nova busca de outra maneira?", chunk_infos, [], 0
@@ -1101,7 +1180,11 @@ def parse_multilines(input_data):
     return []
 
 
-def perguntar_lote(perguntas, ground_truths=None, profile="visitante"):
+def perguntar_lote(
+    perguntas,
+    ground_truths=None,
+    profile="visitante",
+):
     perguntas = parse_multilines(perguntas)
     ground_truths = parse_multilines(ground_truths) if ground_truths else []
 
