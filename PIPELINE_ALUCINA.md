@@ -166,8 +166,28 @@ Códigos de saída da CLI:
 
 ## 9. Rodar os testes do pipeline
 
+São duas camadas de testes:
+
+| Camada | Comando | Precisa do Ollama? | Tempo |
+|---|---|---|---|
+| Testes do pipeline (35) | `.venv/Scripts/python -m pytest -q tests/test_alucina_pipeline.py` | Não: usa um modelo falso (`tests/conftest.py`) | ~3 s |
+| Integração com o modelo real (1) | `.venv/Scripts/python -X utf8 -m pytest -m ollama -v` | **Sim**, com `llama3.1:8b` | ~1 min |
+
+- **Testes do pipeline:** cobrem toda a lógica, como etapas, retomada, config, retry, rastreio e CLI. São previsíveis e rodam junto com a suíte padrão (`.venv/Scripts/python -m pytest -q`).
+- **Integração com o modelo real** (`tests/test_alucina_pipeline_ollama.py`):
+  - roda a CLI de verdade contra o Ollama, com 4 fatos e 8 casos;
+  - **mata o processo** no meio da geração, roda `status` e `resume`;
+  - confere que o job conclui sem duplicar amostras, que as respostas e os rótulos reais são válidos e que um novo `resume` não chama o modelo de novo.
+
+Rode a integração antes de mudar o pipeline, os operadores ou o juiz.
+
+Para rodar a integração:
+
 ```bash
-.venv/Scripts/python -m pytest -q tests/test_alucina_pipeline.py
+ollama serve                                         # em outro terminal, se o Ollama não estiver no ar
+.venv/Scripts/python -X utf8 -m pytest -m ollama -v
 ```
 
-Os testes não precisam do Ollama: ele é substituído por um modelo falso em `tests/conftest.py`.
+- O teste de integração **fica fora** da execução padrão. O `pytest.ini` usa `-m "not ollama"`, por isso o `pytest -q` mostra `1 deselected`.
+- Sem o Ollama no ar ou sem o modelo baixado, ele **falha** com a instrução do que fazer (`ollama serve` ou `ollama pull llama3.1:8b`). Ele nunca é pulado em silêncio.
+- Ele verifica o funcionamento com o modelo real, **não** a qualidade dos rótulos do juiz.
