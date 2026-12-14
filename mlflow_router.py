@@ -32,14 +32,21 @@ GROQ_API_KEY = (os.getenv("GROQ_API_KEY") or "").strip()
 GROQ_EVAL_MODEL = (os.getenv("GROQ_EVAL_MODEL") or "openai/gpt-oss-120b").strip()
 
 PONTUACAO_POR_STATUS: dict[str, int] = {
-    "errada": 0,
-    "sem_contexto": 0,
-    "incompleta": 1,
-    "correta": 3,
+    "correta": 10,
+    "interpretacao_diferente": 7,
+    "incompleta": 5,
+    "errada": 3,
+    "sem_contexto": 3,
 }
-PONTOS_MAX_POR_ITEM = 3
+PONTOS_MAX_POR_ITEM = 10
 
-StatusAvaliacao = Literal["errada", "sem_contexto", "incompleta", "correta"]
+StatusAvaliacao = Literal[
+    "correta",
+    "interpretacao_diferente",
+    "incompleta",
+    "errada",
+    "sem_contexto",
+]
 
 # Cache leve em memória para evitar reler arquivos de artifact a cada refresh
 _artifact_cache: TTLCache = TTLCache(maxsize=2000, ttl=300)
@@ -78,18 +85,19 @@ class AvaliarAutoRequest(BaseModel):
 # ── AVALIADOR AUTOMÁTICO (GROQ — GPT-OSS-120B) ───────────────────────────
 
 GROQ_EVAL_SYSTEM_PROMPT = """Você é um avaliador técnico rigoroso e justo de respostas de um assistente de agronomia (Agente SB100).
-Classifique a RESPOSTA GERADA comparando-a com a PERGUNTA, o GABARITO ESPERADO, o CONTEXTO RECUPERADO e as MÉTRICAS DA RUN no MLflow, usando EXATAMENTE uma das quatro categorias:
+Classifique a RESPOSTA GERADA comparando-a com a PERGUNTA, o GABARITO ESPERADO, o CONTEXTO RECUPERADO e as MÉTRICAS DA RUN no MLflow, usando EXATAMENTE uma das cinco categorias:
 
-- "correta" (3 pontos): responde corretamente à pergunta e é semanticamente equivalente ao gabarito. ACEITE redações diferentes, unidades equivalentes (ex.: "mg/dm³" vs "mg dm-3", "kg/ha" vs "kg ha-1", "2" vs "dois") e explicações técnicas adicionais apoiadas no contexto, desde que os valores/conceitos essenciais batam e NÃO contradigam o gabarito.
-- "incompleta" (1 ponto): parcialmente correta — acerta parte dos valores ou conceitos essenciais sem contradição grave, mas omite algum item importante pedido na pergunta/gabarito ou traz pequena imprecisão.
-- "sem_contexto" (0 pontos): o modelo afirma que a informação não consta na base de dados consultada ou não encontrou contexto suficiente para responder (abstenção sem inventar dados).
-- "errada" (0 pontos): afirma informação incorreta, contradiz o gabarito, inverte conceitos ou inventa/troca valores ou doses (alucinação).
+- "correta" (10 pontos): responde corretamente à pergunta e é semanticamente equivalente ao gabarito. ACEITE unidades equivalentes (ex.: "mg/dm³" vs "mg dm-3", "kg/ha" vs "kg ha-1", "2" vs "dois") e explicações adicionais apoiadas no contexto, desde que os valores/conceitos essenciais coincidam com o gabarito.
+- "interpretacao_diferente" (7 pontos): chega a uma conclusão correta por interpretação ou raciocínio diferente, usando uma forma de redação ou abordagem diferente do gabarito, sem contradizer informações, unidades ou conceitos essenciais.
+- "incompleta" (5 pontos): responde corretamente parte da pergunta, mas omite informações importantes ou deixa algum elemento pedido pelo gabarito incompleto.
+- "errada" (3 pontos): afirma informação incorreta, contradiz o gabarito, inverte conceitos ou inventa/troca valores ou doses (alucinação).
+- "sem_contexto" (3 pontos): o modelo afirma que a informação não consta na base consultada ou não encontrou contexto suficiente para responder, sem inventar dados.
 
 Use as MÉTRICAS DA RUN (como judge_fidelidade, judge_relevancia, judge_completude, contextual_coverage, hallucination_flag, f1 e similarity_chunks) e o CONTEXTO RECUPERADO como apoio para verificar fidelidade ao documento e evitar penalizar respostas corretas apenas por diferença de redação.
 
 Responda APENAS com um JSON válido no formato:
 {
-  "status": "correta" | "incompleta" | "sem_contexto" | "errada",
+  "status": "correta" | "interpretacao_diferente" | "incompleta" | "errada" | "sem_contexto",
   "observacao": "<justificativa objetiva em português em 1 ou 2 frases curtas>"
 }"""
 
@@ -353,6 +361,7 @@ def _calcular_resumo_avaliacoes(
     erradas = sum(1 for a in avaliacoes if a.status == "errada")
     sem_contexto = sum(1 for a in avaliacoes if a.status == "sem_contexto")
     incompletas = sum(1 for a in avaliacoes if a.status == "incompleta")
+    interpretacoes_diferentes = sum(1 for a in avaliacoes if a.status == "interpretacao_diferente")
     corretas = sum(1 for a in avaliacoes if a.status == "correta")
     avaliadas = len(avaliacoes)
     pontos_atingidos = sum(int(a.pontos) for a in avaliacoes)
@@ -375,6 +384,7 @@ def _calcular_resumo_avaliacoes(
         "erradas": erradas,
         "sem_contexto": sem_contexto,
         "incompletas": incompletas,
+        "interpretacoes_diferentes": interpretacoes_diferentes,
         "corretas": corretas,
         "pontos_atingidos": pontos_atingidos,
         "pontos_possiveis": pontos_possiveis_avaliadas,
@@ -580,7 +590,7 @@ def salvar_avaliacao_run(
     usuario: Optional[Usuario] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Salva ou atualiza a avaliação humana de uma run (errada=0, incompleta=1, correta=3)."""
+    """Salva ou atualiza a avaliação humana conforme a escala de 3, 5, 7 ou 10 pontos."""
     pontos = PONTUACAO_POR_STATUS[data.status]
     avaliador = usuario.email if usuario else None
 
@@ -805,7 +815,8 @@ def comparativo_pontuacao(
     db: Session = Depends(get_db),
 ):
     """
-    Retorna a pontuação consolidada (errada=0, incompleta=1, correta=3) pronta
+    Retorna a pontuação consolidada (errada=3, sem_contexto=3, incompleta=5,
+    interpretacao_diferente=7, correta=10) pronta
     para o gráfico de barras comparativo:
       - por experimento (ex.: Baseline vs SB100+Tabelas vs OVL10+Tabelas)
       - ou agrupado por modelo (ex.: llama3.1:8b vs qwen3:8b vs ministral-3:8b)

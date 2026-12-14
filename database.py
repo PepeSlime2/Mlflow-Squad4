@@ -172,8 +172,8 @@ class AvaliacaoRun(Base):
     experiment_name = Column(String(255), nullable=False, default="")
     run_id = Column(String(64), unique=True, index=True, nullable=False)
     modelo = Column(String(120), index=True, nullable=False, default="desconhecido")
-    status = Column(String(20), nullable=False)  # "errada" | "incompleta" | "correta"
-    pontos = Column(Integer, nullable=False)     # 0 | 1 | 3
+    status = Column(String(30), nullable=False)
+    pontos = Column(Integer, nullable=False)
     observacao = Column(Text, nullable=True)
     avaliado_por = Column(String(120), nullable=True)
     atualizado_em = Column(
@@ -190,6 +190,12 @@ class AvaliacaoRun(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    if not _IS_SQLITE:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE avaliacoes_runs "
+                "ALTER COLUMN status TYPE VARCHAR(30)"
+            ))
 
 
 def db_backend() -> str:
