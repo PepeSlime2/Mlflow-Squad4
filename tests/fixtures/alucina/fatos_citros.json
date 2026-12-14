@@ -1,0 +1,109 @@
+[
+  {
+    "id": "sb100-001",
+    "source_fact": "A citricultura representa cerca de 55% do volume das oito principais frutíferas brasileiras.",
+    "prompt": "Qual é a participação da citricultura no volume das oito principais frutíferas brasileiras?",
+    "entities": ["citricultura", "frutíferas brasileiras"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-002",
+    "source_fact": "Pertencem ao gênero Citrus spp.",
+    "prompt": "A que gênero pertencem as principais espécies cítricas cultivadas comercialmente?",
+    "entities": ["Citrus spp.", "espécies cítricas"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-003",
+    "source_fact": "De 1,9 a 2,4 kg por tonelada de fruto colhido.",
+    "prompt": "Qual a faixa de exportação de nitrogênio por tonelada de fruto colhido?",
+    "entities": ["nitrogênio", "Nitrogenio", "fruto colhido"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-004",
+    "source_fact": "De 1,2 a 1,6 g kg⁻¹.",
+    "prompt": "Qual é a faixa adequada de fósforo foliar em citros?",
+    "entities": ["fósforo", "análise foliar"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-005",
+    "source_fact": "De 0–20 cm.",
+    "prompt": "Qual profundidade deve ser amostrada para recomendações de adubação e calagem?",
+    "entities": ["amostragem de solo", "adubação", "calagem"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-006",
+    "source_fact": "Deve-se coletar a 3ª ou 4ª folha do ramo com fruto terminal, gerada na primavera, com aproximadamente seis meses de idade, normalmente entre fevereiro e março, em ramos com frutos de 2 a 4 cm de diâmetro, amostrando pelo menos 20 árvores por talhão e coletando quatro folhas por árvore, uma em cada quadrante da copa.",
+    "prompt": "Descreva o procedimento correto de amostragem foliar para citros.",
+    "context": "Porque pulverizações podem deixar nutrientes aderidos à superfície das folhas e causar erro na interpretação da análise.",
+    "entities": ["amostragem foliar", "talhão"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-007",
+    "source_fact": "Porque pulverizações podem deixar nutrientes aderidos à superfície das folhas e causar erro na interpretação da análise.",
+    "prompt": "Por que é necessário aguardar 30 dias após pulverizações antes da coleta foliar?",
+    "context": "Deve-se coletar a 3ª ou 4ª folha do ramo com fruto terminal, gerada na primavera, com aproximadamente seis meses de idade, normalmente entre fevereiro e março.",
+    "entities": ["pulverização", "amostragem foliar"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-008",
+    "source_fact": "0–20 cm para recomendações de adubação e calagem e 20–40 cm para diagnóstico de barreiras químicas e movimentação de nutrientes.",
+    "prompt": "Quais camadas do solo devem ser amostradas para diagnóstico de fertilidade em pomares?",
+    "entities": ["amostragem de solo", "barreiras químicas"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-009",
+    "source_fact": "Elevar a saturação por bases a 70%.",
+    "prompt": "Qual a meta de saturação por bases recomendada na calagem para citros?",
+    "entities": ["Calagem", "saturação por bases"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-010",
+    "source_fact": "Pelo menos 8 mmolc dm⁻³.",
+    "prompt": "Qual teor mínimo de magnésio deve ser mantido na camada de 0–20 cm?",
+    "entities": ["magnésio"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-011",
+    "source_fact": "200 kg ha⁻¹ de N.",
+    "prompt": "Para laranjas destinadas à indústria com produtividade de 51–60 t ha⁻¹ e N foliar entre 25–30 g kg⁻¹, qual a dose recomendada de N?",
+    "entities": ["laranja", "indústria", "nitrogênio"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-012",
+    "source_fact": "180 kg ha⁻¹ de K₂O.",
+    "prompt": "Para laranjas destinadas ao consumo in natura com produtividade de 41–50 t ha⁻¹ e K trocável entre 1,6–3,0 mmolc dm⁻³, qual a dose recomendada de K₂O?",
+    "entities": ["laranja", "consumo in natura", "K₂O", "K2O"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-013",
+    "source_fact": "180 kg ha⁻¹ de N.",
+    "prompt": "Para lima ácida Tahiti com produtividade acima de 60 t ha⁻¹ e N foliar entre 20–24 g kg⁻¹, qual a dose recomendada de N?",
+    "entities": ["lima ácida Tahiti", "NITROGÊNIO"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-014",
+    "source_fact": "Não aplicar fósforo para evitar desequilíbrios nutricionais.",
+    "prompt": "O que deve ser feito quando o teor de fósforo no solo for superior a 80 mg dm⁻³?",
+    "entities": ["Fosforo", "fósforo"],
+    "domain": "citros"
+  },
+  {
+    "id": "sb100-015",
+    "source_fact": "Porque a análise de solo para nitrogênio não é consistente, sendo o teor foliar o critério direto de avaliação da disponibilidade do nutriente.",
+    "prompt": "Por que a análise foliar é considerada essencial para diagnóstico de nitrogênio em citros?",
+    "entities": ["Análise  Foliar", "nitrogênio"],
+    "domain": "citros"
+  }
+]
