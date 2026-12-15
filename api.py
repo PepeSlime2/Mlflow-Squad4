@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from auth import get_current_user, get_optional_user, router as auth_router
 from database import Conversa, Mensagem, Usuario, db_backend, db_ok, get_db, init_db
 from memory_store import memory_store
+from recadastramento.api import router as recadastramento_router
 from rag_core import (
     normalize_markdown,
     perguntar,
@@ -54,8 +55,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-init_db()
+init_db()  # inclui as tabelas de recadastramento (importadas acima)
 app.include_router(auth_router)
+app.include_router(recadastramento_router)
 
 
 # ============================================================

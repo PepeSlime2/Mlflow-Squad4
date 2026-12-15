@@ -1,0 +1,40 @@
+{
+  "_origem": "Perguntas do Boletim 100 (Models_SB100.py:43-80) reescritas na voz de cada perfil de público (E07.026).",
+  "neutras": [
+    "Qual a faixa adequada de fósforo foliar em citros?",
+    "Qual profundidade deve ser amostrada para recomendações de adubação e calagem?",
+    "Qual a meta de saturação por bases recomendada na calagem para citros?",
+    "Qual teor mínimo de magnésio deve ser mantido na camada de 0–20 cm?",
+    "O que deve ser feito quando o teor de fósforo no solo for superior a 80 mg dm⁻³?"
+  ],
+  "produtor_rural": [
+    "No meu pomar de laranja para indústria a produtividade é de 51–60 t ha⁻¹ e o N foliar está entre 25–30 g kg⁻¹, qual dose de N devo aplicar?",
+    "Na minha propriedade o fósforo no solo passou de 80 mg dm⁻³, ainda preciso adubar com fósforo?",
+    "Quando coletar folhas na minha lavoura de lima ácida Tahiti para fazer a análise foliar?",
+    "Qual profundidade devo amostrar no meu talhão de citros antes da calagem?"
+  ],
+  "tecnico": [
+    "Vou fazer uma visita técnica num pomar de laranja in natura com K trocável entre 1,6–3,0 mmolc dm⁻³, qual dose de K₂O indicar?",
+    "Como explicar no laudo por que é preciso aguardar 30 dias após pulverizações antes da coleta foliar?",
+    "Qual saturação por bases devo usar no receituário de calagem para citros?",
+    "Na assistência técnica, que camadas do solo devo amostrar para diagnóstico de fertilidade em pomares?"
+  ],
+  "pesquisador_universitario": [
+    "Para o delineamento do meu experimento, qual a faixa de exportação de nitrogênio por tonelada de fruto colhido?",
+    "Estou escrevendo um artigo: por que a análise foliar é considerada essencial para diagnóstico de nitrogênio em citros?",
+    "Na revisão bibliográfica da minha tese, qual a participação da citricultura no volume das oito principais frutíferas?",
+    "A que gênero pertencem as principais espécies cítricas cultivadas comercialmente?"
+  ],
+  "cooperativa": [
+    "A cooperativa quer orientar os cooperados sobre a calagem: qual a meta de saturação por bases para citros?",
+    "Como padronizar a amostragem foliar dos pomares dos associados da cooperativa?"
+  ],
+  "empresa": [
+    "Nosso produto é um fertilizante potássico: qual a dose de K₂O recomendada para laranja in natura com 41–50 t ha⁻¹?",
+    "Para o registro de produto foliar, qual a faixa adequada de fósforo foliar em citros?"
+  ],
+  "instituicao_publica": [
+    "Para a política pública de apoio à citricultura, qual a participação dos citros nas oito principais frutíferas?",
+    "A fiscalização de insumos considera qual teor mínimo de magnésio na camada de 0–20 cm?"
+  ]
+}
