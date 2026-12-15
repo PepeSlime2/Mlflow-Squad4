@@ -22,16 +22,34 @@ from sentence_transformers import CrossEncoder, SentenceTransformer, util
 from fastembed import SparseTextEmbedding
 
 load_dotenv()
-device = "cuda" if torch.cuda.is_available() else "cpu"
-print(f"Rodando embeddings em: {device}")
 
-if device == "cuda":
-    print("GPU:", torch.cuda.get_device_name(0))
+cuda_disponivel = torch.cuda.is_available()
+
+
+def _resolver_device(nome_variavel: str, fallback: str) -> str:
+    valor = os.getenv(nome_variavel, fallback).strip().lower()
+    if valor in {"cuda", "gpu"}:
+        return "cuda" if cuda_disponivel else "cpu"
+    return "cpu"
+
+
+embedding_device = _resolver_device(
+    "EMBEDDING_DEVICE",
+    "cuda" if cuda_disponivel else "cpu",
+)
+reranker_device = _resolver_device(
+    "RERANKER_DEVICE",
+    "cuda" if cuda_disponivel else "cpu",
+)
+
+print(f"Rodando embeddings em: {embedding_device}")
+if embedding_device == "cuda":
+    print("GPU embeddings:", torch.cuda.get_device_name(0))
 
 
 model = SentenceTransformer(
     "Qwen/Qwen3-Embedding-0.6B",
-    device=device,
+    device=embedding_device,
     tokenizer_kwargs={"padding_side": "left"},
 )
 model.max_seq_length = 4096
@@ -51,11 +69,12 @@ RERANK_RELATIVE_RATIO = 0.30  # descarta chunks muito abaixo do melhor (após RE
 
 reranker_model: Optional[CrossEncoder] = None
 if USE_RERANKER:
-    print(f"Carregando reranker ({RERANKER_MODEL}) em: {device}...")
-    _rr_kwargs = {"torch_dtype": torch.float16} if device == "cuda" else {}
+    print(f"Carregando reranker ({RERANKER_MODEL}) em: {reranker_device}...")
+    if reranker_device == "cuda":
+        print("GPU reranker:", torch.cuda.get_device_name(0))
     reranker_model = CrossEncoder(
         RERANKER_MODEL,
-        device=device,
+        device=reranker_device,
         max_length=1024,
         activation_fn=torch.nn.Sigmoid(),
     )
@@ -649,7 +668,7 @@ JUDGE_FORMAT_SCHEMA = {
 }
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
-OLLAMA_MODEL = os.getenv("", "qwen3:4b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
 
 # Janela de contexto do Ollama. Sem isso vale o padrão do servidor, e um
 # prompt maior (template + perfil + 5 chunks, ou o judge com contexto +
@@ -680,7 +699,7 @@ def _avisa_truncamento(data: dict, origem: str) -> None:
 os.environ["MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING"] = "true"
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-mlflow.set_experiment("TestePipelineTime")
+mlflow.set_experiment("E07_021_33QAllama3.1_8b_RerankerCIAG")
 
 
 # ── GERAÇÃO ──────────────────────────────────────────────────────────────
@@ -759,7 +778,8 @@ def _avaliar_e_logar_sync(
         mlflow.log_param("sparse_model", "Qdrant/bm25" if RETRIEVAL_MODE == "hybrid_rrf" else "none")
         mlflow.log_param("retrieval_mode", RETRIEVAL_MODE)
         mlflow.log_param("reranker_model", RERANKER_MODEL if USE_RERANKER else "none")
-        mlflow.log_param("device", device)
+        mlflow.log_param("embedding_device", embedding_device)
+        mlflow.log_param("reranker_device", reranker_device)
         mlflow.log_param("pergunta", pergunta)
         mlflow.log_param("similarity_threshold", SIMILARITY_THRESHOLD)
         if conversa_id:
