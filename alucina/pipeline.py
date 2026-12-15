@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -192,7 +192,10 @@ def _grava_jsonl(caminho: Path, itens: list[BaseModel] | list[dict]) -> None:
     _grava_atomico(caminho, "".join(linha + "\n" for linha in linhas))
 
 
-def _le_jsonl[T: BaseModel](caminho: Path, modelo: type[T]) -> list[T]:
+TModelo = TypeVar("TModelo", bound=BaseModel)
+
+
+def _le_jsonl(caminho: Path, modelo: type[TModelo]) -> list[TModelo]:
     itens = []
     with caminho.open(encoding="utf-8") as arquivo:
         for numero, linha in enumerate(arquivo, start=1):
@@ -364,6 +367,14 @@ def _etapa_armazenamento(
         destino / "manifest.json",
         json.dumps(manifesto, indent=2, ensure_ascii=False) + "\n",
     )
+    from alucina.relatorio import gerar_relatorio_registros
+
+    gerar_relatorio_registros(
+        registros,
+        dir_job / "relatorio",
+        fatos=importar_arquivo(config.fatos),
+        titulo=f"Relatório ALUCINA - {config.job_id}",
+    )
     return {nome: c["total"] for nome, c in manifesto["contagens"].items()}
 
 
@@ -453,7 +464,7 @@ def executar_job(dir_job: Path) -> EstadoJob:
 # ── PROVENIÊNCIA ──
 
 
-def _por_id[T: BaseModel](caminho: Path, modelo: type[T]) -> dict[str, T]:
+def _por_id(caminho: Path, modelo: type[TModelo]) -> dict[str, TModelo]:
     return (
         {item.id: item for item in _le_jsonl(caminho, modelo)}
         if caminho.exists()
