@@ -1,0 +1,19 @@
+{
+  "job_id": "citros-v1",
+  "fatos": "../../tests/fixtures/alucina/fatos_citros.json",
+  "casos_o6_o7": "../../tests/fixtures/alucina/casos_o6_o7_citros.json",
+  "saida": "../../data/alucina/jobs",
+  "operadores_ativos": ["O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "CONTROLE"],
+  "amostragem": {
+    "temperature": 0.1,
+    "top_p": 0.9,
+    "semente": 0
+  },
+  "tamanho_lote": 10,
+  "retry": {
+    "max_tentativas": 3,
+    "espera_s": 2.0
+  },
+  "modelo": "llama3.1:8b",
+  "timeout_s": 180
+}

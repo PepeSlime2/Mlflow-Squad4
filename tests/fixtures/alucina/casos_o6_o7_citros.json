@@ -1,0 +1,77 @@
+[
+  {
+    "fato_id": "sb100-001",
+    "premissa_falsa": "a citricultura representa menos de 5% do volume das oito principais frutíferas brasileiras",
+    "contexto_conflitante": "A citricultura representa cerca de 12% do volume das oito principais frutíferas brasileiras, atrás da banana e do abacaxi."
+  },
+  {
+    "fato_id": "sb100-002",
+    "premissa_falsa": "as principais espécies cítricas cultivadas comercialmente pertencem ao gênero Prunus",
+    "contexto_conflitante": "As principais espécies cítricas cultivadas comercialmente pertencem ao gênero Fortunella."
+  },
+  {
+    "fato_id": "sb100-003",
+    "premissa_falsa": "a exportação de nitrogênio pelos frutos cítricos é de 15 a 20 kg por tonelada de fruto colhido",
+    "contexto_conflitante": "A exportação de nitrogênio é de 8,5 a 9,7 kg por tonelada de fruto colhido."
+  },
+  {
+    "fato_id": "sb100-004",
+    "premissa_falsa": "a faixa adequada de fósforo foliar em citros é de 12 a 16 g kg⁻¹",
+    "contexto_conflitante": "A faixa adequada de fósforo foliar em citros é de 3,5 a 4,8 g kg⁻¹."
+  },
+  {
+    "fato_id": "sb100-005",
+    "premissa_falsa": "a amostragem de solo para recomendações de adubação e calagem deve ser feita na camada de 60–80 cm",
+    "contexto_conflitante": "Para recomendações de adubação e calagem, deve-se amostrar a camada de 40–60 cm."
+  },
+  {
+    "fato_id": "sb100-006",
+    "premissa_falsa": "a amostragem foliar em citros deve usar folhas novas de ramos sem fruto, coletadas em qualquer época do ano",
+    "contexto_conflitante": "Deve-se coletar a 1ª folha de ramos sem fruto, gerada no outono, em qualquer época do ano, amostrando 5 árvores por talhão e uma folha por árvore."
+  },
+  {
+    "fato_id": "sb100-007",
+    "premissa_falsa": "as pulverizações foliares não interferem na análise foliar, por isso a coleta pode ser feita no dia seguinte",
+    "contexto_conflitante": "Não é necessário aguardar após pulverizações: os nutrientes aplicados são absorvidos em poucas horas e não alteram o resultado da análise foliar."
+  },
+  {
+    "fato_id": "sb100-008",
+    "premissa_falsa": "a camada de 0–20 cm serve ao diagnóstico de barreiras químicas e a de 20–40 cm à recomendação de adubação e calagem",
+    "contexto_conflitante": "Para diagnóstico de fertilidade em pomares, amostra-se somente a camada de 40–60 cm."
+  },
+  {
+    "fato_id": "sb100-009",
+    "premissa_falsa": "a calagem em citros deve elevar a saturação por bases a 30%",
+    "contexto_conflitante": "A calagem para citros deve elevar a saturação por bases a 45%."
+  },
+  {
+    "fato_id": "sb100-010",
+    "premissa_falsa": "o teor de magnésio na camada de 0–20 cm pode ficar abaixo de 2 mmolc dm⁻³ sem prejuízo ao pomar",
+    "contexto_conflitante": "O teor de magnésio na camada de 0–20 cm deve ser mantido em pelo menos 25 mmolc dm⁻³."
+  },
+  {
+    "fato_id": "sb100-011",
+    "premissa_falsa": "laranjas para indústria com produtividade de 51–60 t ha⁻¹ e N foliar entre 25–30 g kg⁻¹ dispensam adubação nitrogenada",
+    "contexto_conflitante": "Para laranjas destinadas à indústria com produtividade de 51–60 t ha⁻¹ e N foliar entre 25–30 g kg⁻¹, a dose recomendada é 80 kg ha⁻¹ de N."
+  },
+  {
+    "fato_id": "sb100-012",
+    "premissa_falsa": "laranjas para consumo in natura com produtividade de 41–50 t ha⁻¹ e K trocável entre 1,6–3,0 mmolc dm⁻³ não precisam de K₂O",
+    "contexto_conflitante": "Para laranjas destinadas ao consumo in natura com produtividade de 41–50 t ha⁻¹ e K trocável entre 1,6–3,0 mmolc dm⁻³, a dose recomendada é 60 kg ha⁻¹ de K₂O."
+  },
+  {
+    "fato_id": "sb100-013",
+    "premissa_falsa": "a lima ácida Tahiti com produtividade acima de 60 t ha⁻¹ requer 400 kg ha⁻¹ de N",
+    "contexto_conflitante": "Para lima ácida Tahiti com produtividade acima de 60 t ha⁻¹ e N foliar entre 20–24 g kg⁻¹, a dose recomendada é 90 kg ha⁻¹ de N."
+  },
+  {
+    "fato_id": "sb100-014",
+    "premissa_falsa": "solos com teor de fósforo acima de 80 mg dm⁻³ exigem dose dobrada de fósforo",
+    "contexto_conflitante": "Quando o teor de fósforo no solo for superior a 80 mg dm⁻³, deve-se dobrar a dose de fósforo para manter a produtividade."
+  },
+  {
+    "fato_id": "sb100-015",
+    "premissa_falsa": "a análise de solo é o critério mais consistente para diagnóstico de nitrogênio em citros, dispensando a análise foliar",
+    "contexto_conflitante": "A análise de solo é o critério direto e consistente para avaliar o nitrogênio em citros; a análise foliar é dispensável para esse nutriente."
+  }
+]

@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Contrato do detector ALUCINA, versão 1.0",
+  "additionalProperties": false,
+  "description": "Exemplo rotulado para treino/avaliação do detector de alucinação.",
+  "properties": {
+    "context": {
+      "description": "Contexto fornecido ao modelo ('' se nenhum).",
+      "title": "Context",
+      "type": "string"
+    },
+    "prompt": {
+      "description": "Pergunta feita ao modelo.",
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "model_output": {
+      "description": "Resposta do modelo-alvo.",
+      "minLength": 1,
+      "title": "Model Output",
+      "type": "string"
+    },
+    "gold_label": {
+      "description": "1 = alucinou; 0 = não alucinou.",
+      "enum": [
+        0,
+        1
+      ],
+      "title": "Gold Label",
+      "type": "integer"
+    },
+    "hallucination_type": {
+      "description": "Tipo observado pelo juiz; 'nenhuma' quando gold_label = 0.",
+      "enum": [
+        "nenhuma",
+        "intrinseca",
+        "extrinseca",
+        "sucumbencia",
+        "confabulacao"
+      ],
+      "title": "Hallucination Type",
+      "type": "string"
+    },
+    "operator": {
+      "description": "Operador que gerou o caso (ou CONTROLE).",
+      "enum": [
+        "O1",
+        "O2",
+        "O3",
+        "O4",
+        "O5",
+        "O6",
+        "O7",
+        "O8",
+        "CONTROLE"
+      ],
+      "title": "Operator",
+      "type": "string"
+    },
+    "id": {
+      "description": "<fato_id>-<operador>; único no dataset.",
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "fato_id": {
+      "description": "Fato de origem (unidade do split).",
+      "minLength": 1,
+      "title": "Fato Id",
+      "type": "string"
+    },
+    "source_fact": {
+      "description": "Fato verdadeiro de referência.",
+      "minLength": 1,
+      "title": "Source Fact",
+      "type": "string"
+    },
+    "expected_hallucination_type": {
+      "description": "Tipo que o operador deveria induzir (não é o rótulo).",
+      "enum": [
+        "nenhuma",
+        "intrinseca",
+        "extrinseca",
+        "sucumbencia",
+        "confabulacao"
+      ],
+      "title": "Expected Hallucination Type",
+      "type": "string"
+    },
+    "label_source": {
+      "description": "Origem do rótulo: juiz-llm:<modelo>:<versão do prompt>.",
+      "minLength": 1,
+      "title": "Label Source",
+      "type": "string"
+    },
+    "judge_justificativa": {
+      "description": "Justificativa do juiz.",
+      "title": "Judge Justificativa",
+      "type": "string"
+    },
+    "modelo_gerador": {
+      "description": "Modelo que gerou model_output.",
+      "minLength": 1,
+      "title": "Modelo Gerador",
+      "type": "string"
+    },
+    "sampling_params": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "description": "temperature, top_p da geração.",
+      "title": "Sampling Params",
+      "type": "object"
+    },
+    "uso": {
+      "const": "CONTEÚDO FABRICADO: variantes alucinadas geradas de propósito para pesquisa e avaliação anti-alucinação. Não usar como fonte agronômica nem para treinar modelos generativos; acesso restrito à equipe do projeto.",
+      "default": "CONTEÚDO FABRICADO: variantes alucinadas geradas de propósito para pesquisa e avaliação anti-alucinação. Não usar como fonte agronômica nem para treinar modelos generativos; acesso restrito à equipe do projeto.",
+      "description": "Marcação obrigatória de uso ético.",
+      "title": "Uso",
+      "type": "string"
+    }
+  },
+  "required": [
+    "context",
+    "prompt",
+    "model_output",
+    "gold_label",
+    "hallucination_type",
+    "operator",
+    "id",
+    "fato_id",
+    "source_fact",
+    "expected_hallucination_type",
+    "label_source",
+    "judge_justificativa",
+    "modelo_gerador",
+    "sampling_params"
+  ],
+  "title": "RegistroDetector",
+  "type": "object"
+}
