@@ -246,3 +246,51 @@ def semear_conversa(sessao_recadastro):
         return usuario, conversa
 
     return _semear
+
+
+# ── FAQ (E07.027) ──
+
+FIXTURES_FAQ = Path(__file__).parent / "fixtures" / "faq"
+SALT_FAQ_TESTE = "salt-de-teste-faq-com-mais-de-32-caracteres"
+
+
+@pytest.fixture(scope="session")
+def historico_citros() -> dict:
+    return json.loads(
+        (FIXTURES_FAQ / "historico_citros.json").read_text(encoding="utf-8")
+    )
+
+
+@pytest.fixture
+def config_faq() -> dict:
+    """Configuração vigente do teste (troca-se `config_faq["atual"]`)."""
+    from faq.configuracao import ConfiguracaoFaqMonitoramento
+
+    return {"atual": ConfiguracaoFaqMonitoramento(salt_id_usuario=SALT_FAQ_TESTE)}
+
+
+@pytest.fixture
+def cliente_faq(engine_recadastro, config_faq):
+    """App de teste com o router real do FAQ, sem importar o `api.py` principal
+    (que carrega os modelos de embedding de `rag_core`)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+
+    import database
+    import faq.modelos  # noqa: F401  (registra as tabelas do FAQ)
+    from faq.api import router
+    from faq.configuracao import obter_configuracao
+
+    database.Base.metadata.create_all(bind=engine_recadastro)
+    fabrica = sessionmaker(bind=engine_recadastro, autoflush=False, future=True)
+
+    def _db():
+        with fabrica() as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[database.get_db] = _db
+    app.dependency_overrides[obter_configuracao] = lambda: config_faq["atual"]
+    return TestClient(app)

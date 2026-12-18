@@ -1,0 +1,14 @@
+{
+  "_origem": "Contrato front <-> back do monitoramento do FAQ, versao_schema 1 (E07.027). A mesma copia fica em SB100-Front-Squad5/src/app/faq/__fixtures__/contratoEventosV1.json; os testes dos dois lados validam este arquivo.",
+  "lote": {
+    "eventos": [
+      {"evento_id": "0b6c9f5e-3a1d-4c7e-9f20-1a2b3c4d5e01", "evento": "faq_aberto", "versao_schema": 1, "escopo": "usuario", "sessao_faq_id": "5f0e8a3c-6b2d-4e1f-8a9b-0c1d2e3f4a5b", "ocorrido_em": "__AGORA__"},
+      {"evento_id": "0b6c9f5e-3a1d-4c7e-9f20-1a2b3c4d5e02", "evento": "faq_lista_carregada", "versao_schema": 1, "escopo": "usuario", "sessao_faq_id": "5f0e8a3c-6b2d-4e1f-8a9b-0c1d2e3f4a5b", "ocorrido_em": "__AGORA__", "quantidade_itens": 3, "lista_vazia": false},
+      {"evento_id": "0b6c9f5e-3a1d-4c7e-9f20-1a2b3c4d5e03", "evento": "faq_pergunta_selecionada", "versao_schema": 1, "escopo": "usuario", "sessao_faq_id": "5f0e8a3c-6b2d-4e1f-8a9b-0c1d2e3f4a5b", "ocorrido_em": "__AGORA__", "pergunta_id": "9c4f1e0b7a2d5c8e3f6a1b4d7e0c3f6a9b2e5d8c1f4a7b0e3d6c9f2a5b8e1d4c", "posicao": 2},
+      {"evento_id": "0b6c9f5e-3a1d-4c7e-9f20-1a2b3c4d5e04", "evento": "faq_fechado", "versao_schema": 1, "escopo": "usuario", "sessao_faq_id": "5f0e8a3c-6b2d-4e1f-8a9b-0c1d2e3f4a5b", "ocorrido_em": "__AGORA__", "duracao_ms": 7420, "motivo": "selecao"},
+      {"evento_id": "0b6c9f5e-3a1d-4c7e-9f20-1a2b3c4d5e05", "evento": "faq_lista_falhou", "versao_schema": 1, "escopo": "usuario", "sessao_faq_id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "ocorrido_em": "__AGORA__", "codigo_erro": "http_5xx"}
+    ],
+    "descartados_cliente": 0
+  },
+  "resposta_ingestao": {"aceitos": 5, "rejeitados": 0, "duplicados": 0, "habilitado": true}
+}

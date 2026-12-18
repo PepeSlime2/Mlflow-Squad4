@@ -1,0 +1,21 @@
+{
+  "_origem": "Perguntas do Boletim 100 (Models_SB100.py:43-80) como um produtor as repetiria no chat ao longo de semanas, com variações de caixa, acento e espaços (E07.027).",
+  "perguntas": [
+    "Qual a meta de saturação por bases recomendada na calagem para citros?",
+    "Qual profundidade deve ser amostrada para recomendações de adubação e calagem?",
+    "Qual é a faixa adequada de fósforo foliar em citros?",
+    "qual a meta de saturacao por bases recomendada na calagem para citros?",
+    "Descreva o procedimento correto de amostragem foliar para citros.",
+    "Qual a meta de saturação por bases recomendada na calagem para citros? ",
+    "Qual profundidade deve ser amostrada para recomendações de adubação e  calagem?",
+    "Por que é necessário aguardar 30 dias após pulverizações antes da coleta foliar?",
+    "Qual a meta de saturação por bases recomendada na calagem para citros?"
+  ],
+  "esperado": [
+    {"texto": "Qual a meta de saturação por bases recomendada na calagem para citros?", "total": 4},
+    {"texto": "Qual profundidade deve ser amostrada para recomendações de adubação e calagem?", "total": 2},
+    {"texto": "Por que é necessário aguardar 30 dias após pulverizações antes da coleta foliar?", "total": 1},
+    {"texto": "Descreva o procedimento correto de amostragem foliar para citros.", "total": 1},
+    {"texto": "Qual é a faixa adequada de fósforo foliar em citros?", "total": 1}
+  ]
+}
