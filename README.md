@@ -172,6 +172,7 @@ ngrok http 8000
 - **Geração:** Ollama com parâmetros enviados em `options` (`temperature` e `num_ctx`), além de aviso automático de truncamento quando o prompt se aproxima do limite.
 - **Avaliação (após o streaming):** Judge estruturado via JSON Schema (`fidelidade`, `relevancia`, `completude`, `alucinacao`, `trechos_nao_suportados`, `veredicto`), checagem numérica determinística, `contextual_coverage`, `hallucination_flag` e `confidence_score`.
 - **Latência dividida:** cada requisição mede e registra no MLflow (e no evento `metadata`) as etapas `vetorizacao_s`, `recuperacao_s`, `ttft_s`, `geracao_s`, `judge_s`, `metricas_s` e `total_s`.
+- **Experimento MLflow:** o backend define o experimento diretamente em `rag_core.py` com `mlflow.set_experiment("TestePipelineTime")`. O nome não é recebido do chat/front-end nem precisa ser enviado nas requisições.
 - **Memória de conversa:** janela deslizante dos últimos `5` turnos no Redis (TTL `30 min`) com persistência completa no PostgreSQL e reaquecimento automático em *cache miss*. Nos turnos 2+, a última pergunta do usuário é concatenada à busca e o histórico recente é incluído no prompt.
 
 ---

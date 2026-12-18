@@ -20,7 +20,7 @@ RUN grep -viE "^(pywin32|torch==|torchaudio==|torchvision==)" requirements.txt >
     && pip install -r requirements.docker.txt \
     && pip install fastembed redis bcrypt PyJWT psycopg2-binary
 
-COPY api.py rag_core.py database.py auth.py memory_store.py ./
+COPY api.py rag_core.py database.py auth.py memory_store.py mlflow_router.py ./
 
 RUN mkdir -p /app/data
 

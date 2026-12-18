@@ -124,6 +124,10 @@ data/alucina/jobs/<job_id>/
 ├── nao_aplicaveis.jsonl      pares fato × operador sem o que perturbar
 ├── anotado.jsonl             resposta do modelo + rótulo do juiz, um caso por linha
 ├── anotado.descartes.jsonl   casos que falharam após o retry, com o motivo
+├── relatorio/
+│   ├── relatorio.json        métricas e matrizes
+│   ├── relatorio.md          relatório Markdown
+│   └── relatorio.html        relatório HTML
 └── dataset/
     ├── train.jsonl, val.jsonl, test.jsonl
     └── manifest.json         contagens, sha256 dos arquivos, job_id e hash da config
@@ -142,7 +146,25 @@ Para ver de onde veio uma amostra (fato de origem → operador → resposta do m
 
 O id da amostra é `<id do fato>-<operador>`.
 
-## 8. Problemas comuns
+## 8. Gerar o relatório de qualidade
+
+O pipeline gera Markdown, HTML e JSON automaticamente ao concluir a etapa de armazenamento. Os arquivos ficam em `data/alucina/jobs/<job_id>/relatorio/`.
+
+Para gerar ou regerar o relatório separadamente:
+
+```bash
+python -m alucina.relatorio --entrada data/alucina/jobs/citros-v1/dataset --fatos tests/fixtures/alucina/fatos_citros.json --saida data/alucina/relatorios/citros-v1
+```
+
+Sem parâmetros, o módulo usa a evidência O5–O8 e a fixture de fatos existentes:
+
+```bash
+python -m alucina.relatorio
+```
+
+O relatório contém amostras únicas, entidades, domínios, taxa por operador e tipo, matriz operador × tipo observado e matriz tipo esperado × observado.
+
+## 9. Problemas comuns
 
 | Mensagem ou situação | O que fazer |
 |---|---|
