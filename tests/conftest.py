@@ -1,7 +1,15 @@
 """Fixtures compartilhadas dos testes ALUCINA."""
 
 import json
+import os
 import re
+
+# Isola os testes do banco real: `database.py` cria o engine na importação a
+# partir do `.env` (Postgres). Com DATABASE_URL vazio e CHAT_DB_PATH em memória,
+# nenhum teste consegue tocar o banco de produção (load_dotenv não sobrescreve
+# variáveis já definidas).
+os.environ["DATABASE_URL"] = ""
+os.environ["CHAT_DB_PATH"] = ":memory:"
 from collections.abc import Callable
 from pathlib import Path
 
@@ -143,3 +151,98 @@ def casos_o6_o7_citros():
     from alucina.casos import carregar_casos_o6_o7
 
     return carregar_casos_o6_o7(FIXTURES / "casos_o6_o7_citros.json")
+
+
+# ── RECADASTRAMENTO (E07.026) ──
+
+FIXTURES_RECADASTRO = Path(__file__).parent / "fixtures" / "recadastramento"
+
+
+@pytest.fixture(scope="session")
+def perguntas_por_perfil() -> dict[str, list[str]]:
+    dados = json.loads(
+        (FIXTURES_RECADASTRO / "perguntas_por_perfil.json").read_text(encoding="utf-8")
+    )
+    return {k: v for k, v in dados.items() if not k.startswith("_")}
+
+
+@pytest.fixture
+def engine_recadastro():
+    """Banco SQLite real em memória com o schema de produção.
+
+    Não é mock: as tabelas vêm de `database.Base` (as mesmas do Postgres) e
+    `StaticPool` mantém uma única conexão para a memória ser compartilhada
+    entre a sessão do teste e as requisições do TestClient.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import StaticPool
+
+    import database
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    database.Base.metadata.create_all(bind=engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def sessao_recadastro(engine_recadastro):
+    from sqlalchemy.orm import sessionmaker
+
+    fabrica = sessionmaker(bind=engine_recadastro, autoflush=False, future=True)
+    with fabrica() as db:
+        yield db
+
+
+@pytest.fixture
+def semear_conversa(sessao_recadastro):
+    """Cria usuário e conversa com perguntas e respostas, como o chat grava.
+
+    As respostas do assistente e o título contêm termos de outros perfis de
+    propósito: servem para provar que o recadastramento não os lê.
+    """
+    from database import Conversa, Mensagem, Usuario
+
+    def _semear(
+        email: str,
+        perguntas: list[str],
+        profile: str = "visitante",
+        usuario: Usuario | None = None,
+    ) -> tuple[Usuario, Conversa]:
+        if usuario is None:
+            usuario = Usuario(
+                nome=email.split("@")[0].replace(".", " ").title(),
+                email=email,
+                senha_hash="hash-de-teste-nao-usado",
+            )
+            sessao_recadastro.add(usuario)
+            sessao_recadastro.flush()
+        conversa = Conversa(
+            usuario_id=usuario.id,
+            titulo="Consultoria sobre fiscalização e meu pomar",
+            profile=profile,
+        )
+        sessao_recadastro.add(conversa)
+        sessao_recadastro.flush()
+        for pergunta in perguntas:
+            sessao_recadastro.add(
+                Mensagem(conversa_id=conversa.id, role="user", content=pergunta)
+            )
+            sessao_recadastro.add(
+                Mensagem(
+                    conversa_id=conversa.id,
+                    role="assistant",
+                    content="Conforme o Boletim 100, a visita técnica e o laudo da "
+                    "consultoria devem seguir a legislação e o experimento.",
+                    referencias_json='["Boletim 100 - nossos clientes"]',
+                )
+            )
+        sessao_recadastro.commit()
+        return usuario, conversa
+
+    return _semear
