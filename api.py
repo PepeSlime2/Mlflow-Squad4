@@ -14,6 +14,7 @@ from auth import get_current_user, get_optional_user, router as auth_router
 from database import Conversa, Mensagem, Usuario, db_backend, db_ok, get_db, init_db
 from memory_store import memory_store
 from recadastramento.api import router as recadastramento_router
+from mlflow_router import router as mlflow_router
 from rag_core import (
     normalize_markdown,
     perguntar,
@@ -58,6 +59,7 @@ app.add_middleware(
 init_db()  # inclui as tabelas de recadastramento (importadas acima)
 app.include_router(auth_router)
 app.include_router(recadastramento_router)
+app.include_router(mlflow_router)
 
 
 # ============================================================
@@ -288,11 +290,12 @@ async def fazer_pergunta_stream(
             "erro": "O campo 'pergunta' é obrigatório."
         }
 
+    pergunta = data.pergunta
     profile = data.profile
     conversa_ativa_id, janela = _resolver_conversa_e_janela(
         usuario=usuario,
         conversa_id=data.conversa_id,
-        pergunta=data.pergunta,
+        pergunta=pergunta,
         profile=profile,
         db=db,
     )
@@ -314,14 +317,14 @@ async def fazer_pergunta_stream(
     async def gerar():
         if response_mode is None:
             stream = perguntar_stream(
-                data.pergunta,
+                pergunta,
                 profile=profile,
                 historico=janela,
                 conversa_id=conversa_ativa_id,
             )
         else:
             stream = perguntar_stream(
-                data.pergunta,
+                pergunta,
                 profile=profile,
                 temperature=RESPONSE_MODE_TEMPERATURES[response_mode],
                 historico=janela,
@@ -341,7 +344,7 @@ async def fazer_pergunta_stream(
                         await asyncio.to_thread(
                             memory_store.append_turn,
                             conversa_ativa_id,
-                            data.pergunta,
+                            pergunta,
                             resposta_final,
                             evento,
                         )
@@ -376,7 +379,10 @@ async def perguntar_avaliador_stream_endpoint(data: AvaliadorStreamRequest):
     if not data.pergunta.strip():
         raise HTTPException(status_code=400, detail="O campo 'pergunta' é obrigatório.")
 
-    print(f"[API] Perfil recebido em /perguntar/avaliador/stream: {data.profile}", flush=True)
+    print(
+        f"[API] Perfil recebido em /perguntar/avaliador/stream: {data.profile}",
+        flush=True,
+    )
 
     async def gerar():
         try:

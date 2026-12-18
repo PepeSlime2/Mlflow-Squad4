@@ -164,8 +164,38 @@ class Mensagem(Base):
     )
 
 
+class AvaliacaoRun(Base):
+    __tablename__ = "avaliacoes_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    experiment_id = Column(String(64), index=True, nullable=False)
+    experiment_name = Column(String(255), nullable=False, default="")
+    run_id = Column(String(64), unique=True, index=True, nullable=False)
+    modelo = Column(String(120), index=True, nullable=False, default="desconhecido")
+    status = Column(String(30), nullable=False)
+    pontos = Column(Integer, nullable=False)
+    observacao = Column(Text, nullable=True)
+    avaliado_por = Column(String(120), nullable=True)
+    atualizado_em = Column(
+        DateTime(timezone=True),
+        default=_agora_utc,
+        onupdate=_agora_utc,
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("idx_avaliacoes_exp_modelo", "experiment_id", "modelo"),
+    )
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    if not _IS_SQLITE:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE avaliacoes_runs "
+                "ALTER COLUMN status TYPE VARCHAR(30)"
+            ))
 
 
 def db_backend() -> str:
