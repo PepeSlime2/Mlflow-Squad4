@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from auth import get_current_user, get_optional_user, router as auth_router
 from database import Conversa, Mensagem, Usuario, db_backend, db_ok, get_db, init_db
+from faq.api import router as faq_router
+from faq.retencao import criar_ciclo_de_vida as criar_ciclo_de_vida_faq
 from memory_store import memory_store
 from recadastramento.api import router as recadastramento_router
 from mlflow_router import router as mlflow_router
@@ -45,6 +47,8 @@ app = FastAPI(
     title="SB100 RAG API",
     version="1.1",
     description="API do Agente SB100 com RAG + MLflow + Auth + Memória (Redis/SQLite WAL)",
+    # Heartbeat e expurgo do monitoramento do FAQ (E07.027, FAQ_MONITORAMENTO.md).
+    lifespan=criar_ciclo_de_vida_faq(),
 )
 
 
@@ -56,9 +60,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-init_db()  # inclui as tabelas de recadastramento (importadas acima)
+init_db()  # inclui as tabelas de recadastramento e do FAQ (importadas acima)
 app.include_router(auth_router)
 app.include_router(recadastramento_router)
+app.include_router(faq_router)
 app.include_router(mlflow_router)
 
 

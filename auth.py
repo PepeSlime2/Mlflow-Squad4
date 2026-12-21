@@ -17,7 +17,9 @@ from database import Usuario, get_db
 
 load_dotenv()
 
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-secret-sb100-change-this-key-in-production-32b")
+# Valor publico de desenvolvimento: nunca usar em producao.
+JWT_SECRET_KEY_PADRAO = "dev-secret-sb100-change-this-key-in-production-32b"
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", JWT_SECRET_KEY_PADRAO)
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_DAYS = int(os.getenv("JWT_EXPIRE_DAYS", "7"))
 
